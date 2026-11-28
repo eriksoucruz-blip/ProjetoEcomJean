@@ -1,17 +1,18 @@
-import { useState } from "react";
+import { useContext } from "react";
+import { CartContext } from "../../contexts/CartContext";
 
 const CartOverlay = () => {
-  const [isCartOpen, setIsCartOpen] = useState(true);
+  const cartInfo = useContext(CartContext);
 
   return (
     <div
       className={`h-screen w-full fixed top-0 left-0 flex z-50 ${
-        isCartOpen ? "translate-x-0" : "translate-x-full"
+        cartInfo.isCartOpen ? "translate-x-0" : "translate-x-full"
       }`}
     >
       <section
         id="outside"
-        onClick={() => setIsCartOpen(false)}
+        onClick={() => cartInfo.setIsCartOpen(false)}
         className="w-3/4  text-white p-4 opacity-15 bg-slate-950"
       ></section>
       <section
