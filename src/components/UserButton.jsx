@@ -1,18 +1,18 @@
 import { useContext, useState } from "react";
-import { CartContext } from "../contexts/CartContext";
+import { CartContext, getAmountOfItemsInCart } from "../contexts/CartContext";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBagShopping, faUser } from "@fortawesome/free-solid-svg-icons";
 import { Link } from "react-router-dom";
 
 const userButtons = () => {
-  const [amountOfItems, setAmountOfItems] = useState(0);
-  const cartInfo = useContext(CartContext);
+  const { toggleSetIsCartOpen, cartItems } = useContext(CartContext);
+  const amountOfItems = getAmountOfItemsInCart(cartItems);
 
   return (
     <div>
       <button
         className="px-2 text-white relative"
-        onClick={() => cartInfo.setIsCartOpen(true)}
+        onClick={() => toggleSetIsCartOpen()}
       >
         <FontAwesomeIcon icon={faBagShopping} />
         {!!amountOfItems && (

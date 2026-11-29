@@ -10,9 +10,19 @@ function App() {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [cartItems, setCartItems] = useState({});
 
+  const addtocart = (productid) => {
+    const updatedCartItems = { ...cartItems };
+    updatedCartItems[productid] = (updatedCartItems[productid] || 0) + 1;
+    setCartItems(updatedCartItems);
+  };
+
+  const toggleSetIsCartOpen = () => {
+    setIsCartOpen(!isCartOpen);
+  };
+
   return (
     <CartContext.Provider
-      value={{ isCartOpen, setIsCartOpen, cartItems, setCartItems }}
+      value={{ isCartOpen, toggleSetIsCartOpen, cartItems, addtocart }}
     >
       <Header />
       <Routes>

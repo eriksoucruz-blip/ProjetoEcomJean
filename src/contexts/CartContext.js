@@ -2,11 +2,11 @@ import { context, createContext, useState } from "react";
 
 export const CartContext = createContext(null);
 
-export const getAmountOfItemsInCart = (cartItems) => {
+export const getAmountOfItemsInCart = (cartItemsObj) => {
   let amount = 0;
 
-  for (const itemId in cartItems) {
-    amount += cartItems[itemId].quantity;
+  for (const productId in cartItemsObj) {
+    amount += cartItemsObj[productId];
   }
 
   return amount;
