@@ -16,13 +16,25 @@ function App() {
     setCartItems(updatedCartItems);
   };
 
+  const decreaseunit = (productid) => {
+    const updatedCartItems = { ...cartItems };
+    updatedCartItems[productid] = (updatedCartItems[productid] || 0) - 1;
+    setCartItems(updatedCartItems);
+  };
+
   const toggleSetIsCartOpen = () => {
     setIsCartOpen(!isCartOpen);
   };
 
   return (
     <CartContext.Provider
-      value={{ isCartOpen, toggleSetIsCartOpen, cartItems, addtocart }}
+      value={{
+        isCartOpen,
+        toggleSetIsCartOpen,
+        cartItems,
+        addtocart,
+        decreaseunit,
+      }}
     >
       <Header />
       <Routes>
