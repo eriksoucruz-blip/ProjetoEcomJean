@@ -15,7 +15,7 @@ const CartProducts = () => {
   }
 
   return (
-    <div className="flex flex-col gap-4 overflow-y-auto h-full">
+    <div className="flex flex-col gap-2 overflow-y-auto h-full h-3/5">
       {cartItemsArray.map((item) => {
         return <CartItem {...item} key={item.id} />;
       })}

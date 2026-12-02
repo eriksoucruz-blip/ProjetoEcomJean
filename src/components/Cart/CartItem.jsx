@@ -5,7 +5,7 @@ import { useContext } from "react";
 import { CartContext } from "../../contexts/CartContext";
 
 const CartItem = ({ id, amount }) => {
-  const { addtocart, decreaseunit } = useContext(CartContext);
+  const { addtocart, decreaseunit, removeFromCart } = useContext(CartContext);
   const product = catalogIndexedById[id];
 
   return (
@@ -15,7 +15,10 @@ const CartItem = ({ id, amount }) => {
         alt={`Image do ${product.name}`}
         className="w-24 h-24 object-cover"
       />
-      <button className="absolute top-0 right-2 text-red-500 hover:text-red-700 transition duration-300">
+      <button
+        className="absolute top-0 right-2 text-red-500 hover:text-red-700 transition duration-300"
+        onClick={() => removeFromCart(id)}
+      >
         <FontAwesomeIcon icon={faTrash} />
       </button>
       <div>

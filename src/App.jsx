@@ -10,6 +10,16 @@ function App() {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [cartItems, setCartItems] = useState({});
 
+  const toggleSetIsCartOpen = () => {
+    setIsCartOpen(!isCartOpen);
+  };
+
+  const removeFromCart = (productid) => {
+    const updatedCartItems = { ...cartItems };
+    delete updatedCartItems[productid];
+    setCartItems(updatedCartItems);
+  };
+
   const addtocart = (productid) => {
     const updatedCartItems = { ...cartItems };
     updatedCartItems[productid] = (updatedCartItems[productid] || 0) + 1;
@@ -17,13 +27,13 @@ function App() {
   };
 
   const decreaseunit = (productid) => {
-    const updatedCartItems = { ...cartItems };
-    updatedCartItems[productid] = (updatedCartItems[productid] || 0) - 1;
-    setCartItems(updatedCartItems);
-  };
-
-  const toggleSetIsCartOpen = () => {
-    setIsCartOpen(!isCartOpen);
+    if (cartItems[productid] > 1) {
+      const updatedCartItems = { ...cartItems };
+      updatedCartItems[productid] = updatedCartItems[productid] - 1;
+      setCartItems(updatedCartItems);
+    } else {
+      removeFromCart(productid);
+    }
   };
 
   return (
@@ -34,6 +44,7 @@ function App() {
         cartItems,
         addtocart,
         decreaseunit,
+        removeFromCart,
       }}
     >
       <Header />
