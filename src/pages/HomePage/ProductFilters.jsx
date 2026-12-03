@@ -1,4 +1,4 @@
-const ProductFilters = () => {
+const ProductFilters = ({ setFemaleProducts }) => {
   return (
     <section className="flex justify-center items-center py-4 gap-0.5">
       <input
@@ -9,7 +9,8 @@ const ProductFilters = () => {
       />
       <label
         htmfor="filter-1"
-        className="rounded-s-lg bg-slate-950 p-2 hover:bg-slate-800 cursor-pointer text-white p-2 text-sm"
+        className="rounded-s-lg bg-slate-950 p-2 hover:bg-slate-600 cursor-pointer text-white p-2 text-sm"
+        onClick={() => setFemaleProducts(null)}
       >
         Todos
       </label>
@@ -22,6 +23,7 @@ const ProductFilters = () => {
       <label
         htmfor="filter-2"
         className=" bg-slate-950 p-2 hover:bg-slate-800 cursor-pointer text-white p-2 text-sm"
+        onClick={() => setFemaleProducts(false)}
       >
         Masculino
       </label>
@@ -35,6 +37,7 @@ const ProductFilters = () => {
         htmfor="filter-3"
         dir="rtl"
         className="rounded-s-lg bg-slate-950 p-2 hover:bg-slate-800 cursor-pointer text-white p-2 text-sm"
+        onClick={() => setFemaleProducts(true)}
       >
         Feminino
       </label>

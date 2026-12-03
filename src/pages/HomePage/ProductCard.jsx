@@ -3,7 +3,7 @@ import { faCartPlus } from "@fortawesome/free-solid-svg-icons";
 import { useContext } from "react";
 import { CartContext } from "../../contexts/CartContext";
 
-const ProductCard = ({ id, name, brand, image, femine, price }) => {
+const ProductCard = ({ id, name, brand, image, feminine, price }) => {
   const { addtocart } = useContext(CartContext);
 
   return (
@@ -32,7 +32,7 @@ const ProductCard = ({ id, name, brand, image, femine, price }) => {
       />
       <h3>{name}</h3>
       <p>{brand}</p>
-      <p>{femine}</p>
+      <p>{feminine ? "Feminino" : "Masculino"}</p>
       <p>R$ {price.toFixed(2)}</p>
       <button
         className="bg-slate-900 hover:bg-slate-050 hover:scale-105 rounded-md mx-4 my-1 text-slate-100 transition duration-300 flex items-center justify-center gap-2 p-2 block w-full"
