@@ -1,11 +1,8 @@
-import { useContext } from "react";
-import { CartContext } from "../../contexts/CartContext";
+import { useCartContext } from "../../contexts/CartContext";
 import CartItem from "./CartItem";
-import ProductCard from "../../pages/HomePage/ProductCard";
-import ProductsContainer from "../../pages/HomePage/ProductsContainer";
 
 const CartProducts = () => {
-  const { cartItems } = useContext(CartContext);
+  const { cartItems } = useCartContext();
 
   const cartItemsArray = [];
 

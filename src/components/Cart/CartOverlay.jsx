@@ -1,5 +1,4 @@
-import { useContext } from "react";
-import { CartContext } from "../../contexts/CartContext";
+import { useCartContext } from "../../contexts/CartContext";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faXmark } from "@fortawesome/free-solid-svg-icons";
 import CartProduts from "./CartProduts";
@@ -7,7 +6,7 @@ import TotalPriceCell from "./TotalPriceCell";
 import { Link } from "react-router-dom";
 
 const CartOverlay = () => {
-  const { isCartOpen, toggleSetIsCartOpen } = useContext(CartContext);
+  const { isCartOpen, toggleSetIsCartOpen } = useCartContext();
 
   return (
     <div

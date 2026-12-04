@@ -1,6 +1,8 @@
-import { createContext, useState } from "react";
+import { createContext, useState, useContext } from "react";
 
-export const CartContext = createContext(null);
+const CartContext = createContext(null);
+
+export const useCartContext = () => useContext(CartContext);
 
 export const getAmountOfItemsInCart = (cartItemsObj) => {
   let amount = 0;

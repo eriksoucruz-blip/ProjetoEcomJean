@@ -1,11 +1,10 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faTrash, faPlus, faMinus } from "@fortawesome/free-solid-svg-icons";
 import { catalogIndexedById } from "../../utils/catalog";
-import { useContext } from "react";
-import { CartContext } from "../../contexts/CartContext";
+import { useCartContext } from "../../contexts/CartContext";
 
 const CartItem = ({ id, amount }) => {
-  const { addtocart, decreaseunit, removeFromCart } = useContext(CartContext);
+  const { addtocart, decreaseunit, removeFromCart } = useCartContext();
   const product = catalogIndexedById[id];
 
   return (
@@ -24,7 +23,13 @@ const CartItem = ({ id, amount }) => {
       <div>
         <p>Name: {product.name}</p>
         <p>Brand: {product.brand}</p>
-        <p>Price: ${product.price.toFixed(2)}</p>
+        <p>
+          Price:{" "}
+          {product.price.toLocaleString("pt-BR", {
+            style: "currency",
+            currency: "BRL",
+          })}
+        </p>
 
         <div className="flex items-center gap-2 absolute bottom-2 right-2">
           <button
