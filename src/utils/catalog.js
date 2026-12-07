@@ -1,36 +1,38 @@
-import product1Img from "../assets/img/REL-001.jpg";
-import product2Img from "../assets/img/REL-002.jpg";
-import product3Img from "../assets/img/REL-003.jpg";
-import product4Img from "../assets/img/REL-004.jpg";
-import product5Img from "../assets/img/REL-005.jpg";
-import product6Img from "../assets/img/REL-006.jpg";
-import product7Img from "../assets/img/REL-007.jpg";
-import product8Img from "../assets/img/REL-008.jpg";
-import product9Img from "../assets/img/REL-009.jpg";
-import product10Img from "../assets/img/REL-010.jpg";
-import product11Img from "../assets/img/REL-011.jpg";
-import product12Img from "../assets/img/REL-012.jpg";
-import product13Img from "../assets/img/REL-013.jpg";
-import product14Img from "../assets/img/REL-014.jpg";
-import product15Img from "../assets/img/REL-015.jpg";
-import product16Img from "../assets/img/REL-016.jpg";
-import product17Img from "../assets/img/REL-017.jpg";
-import product18Img from "../assets/img/REL-018.jpg";
-import product19Img from "../assets/img/REL-019.jpg";
-import product20Img from "../assets/img/REL-020.jpg";
+// O Vite importa as imagens existentes durante o build.
+const arquivos = import.meta.glob("../assets/img/*.jpg", {
+  eager: true,
+  query: "?url",
+  import: "default",
+});
+
+const obterImagens = (sku) => {
+  const pasta = "../assets/img/";
+  const numeradas = Object.keys(arquivos)
+    .filter((caminho) => {
+      const nome = caminho.slice(pasta.length);
+      return nome.startsWith(`${sku}-`) && /^\d+\.jpg$/.test(nome.slice(sku.length + 1));
+    })
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+    .map((caminho) => arquivos[caminho]);
+
+  const capa = arquivos[`${pasta}${sku}-01.jpg`] ||
+    arquivos[`${pasta}${sku}.jpg`] || numeradas[0];
+
+  return [...new Set([capa, ...numeradas].filter(Boolean))];
+};
 
 // Catálogo temporário de relógios para testes da loja React + Vite.
-// Imagens devem estar em src/assets/img/REL-001.jpg ... REL-020.jpg.
+// Capa: SKU-01.jpg; demais fotos: SKU-02.jpg, SKU-03.jpg etc.
+// Produtos antigos continuam usando SKU.jpg.
 // Mantém os campos utilizados pela interface original e inclui os detalhes do produto.
 
-export const catalog = [
+const produtos = [
   {
     id: 1,
     sku: "REL-001",
     brand: "Aurora",
     name: "Classic 40",
     price: 249.9,
-    image: product1Img,
     feminine: false,
     gender: "Masculino",
     color: "Prata",
@@ -46,7 +48,6 @@ export const catalog = [
     brand: "Aurora",
     name: "Elegance 32",
     price: 289.9,
-    image: product2Img,
     feminine: true,
     gender: "Feminino",
     color: "Dourado",
@@ -62,7 +63,6 @@ export const catalog = [
     brand: "Nortis",
     name: "Urban Black",
     price: 219.9,
-    image: product3Img,
     feminine: false,
     gender: "Masculino",
     color: "Preto",
@@ -78,7 +78,6 @@ export const catalog = [
     brand: "Nortis",
     name: "Sport Wave",
     price: 179.9,
-    image: product4Img,
     feminine: false,
     gender: "Unissex",
     color: "Azul-marinho",
@@ -94,7 +93,6 @@ export const catalog = [
     brand: "Lúmen",
     name: "Minimal 38",
     price: 199.9,
-    image: product5Img,
     feminine: false,
     gender: "Unissex",
     color: "Branco",
@@ -110,7 +108,6 @@ export const catalog = [
     brand: "Lúmen",
     name: "Rose Line",
     price: 319.9,
-    image: product6Img,
     feminine: true,
     gender: "Feminino",
     color: "Rosé",
@@ -126,7 +123,6 @@ export const catalog = [
     brand: "Vértice",
     name: "Executive 42",
     price: 359.9,
-    image: product7Img,
     feminine: false,
     gender: "Masculino",
     color: "Grafite",
@@ -142,7 +138,6 @@ export const catalog = [
     brand: "Vértice",
     name: "Adventure Pro",
     price: 269.9,
-    image: product8Img,
     feminine: false,
     gender: "Masculino",
     color: "Verde-militar",
@@ -158,7 +153,6 @@ export const catalog = [
     brand: "AltoMar",
     name: "Ocean Blue",
     price: 399.9,
-    image: product9Img,
     feminine: false,
     gender: "Masculino",
     color: "Azul",
@@ -174,7 +168,6 @@ export const catalog = [
     brand: "AltoMar",
     name: "Sand Coast",
     price: 229.9,
-    image: product10Img,
     feminine: false,
     gender: "Unissex",
     color: "Bege",
@@ -190,7 +183,6 @@ export const catalog = [
     brand: "Céu",
     name: "Stella Mini",
     price: 159.9,
-    image: product11Img,
     feminine: true,
     gender: "Feminino",
     color: "Prata",
@@ -206,7 +198,6 @@ export const catalog = [
     brand: "Céu",
     name: "Stella Gold",
     price: 279.9,
-    image: product12Img,
     feminine: true,
     gender: "Feminino",
     color: "Dourado",
@@ -222,7 +213,6 @@ export const catalog = [
     brand: "Kron",
     name: "Chrono Steel",
     price: 449.9,
-    image: product13Img,
     feminine: false,
     gender: "Masculino",
     color: "Preto e prata",
@@ -238,7 +228,6 @@ export const catalog = [
     brand: "Kron",
     name: "Retro Square",
     price: 259.9,
-    image: product14Img,
     feminine: false,
     gender: "Unissex",
     color: "Marrom",
@@ -254,7 +243,6 @@ export const catalog = [
     brand: "Bravio",
     name: "Trail Digital",
     price: 149.9,
-    image: product15Img,
     feminine: false,
     gender: "Unissex",
     color: "Laranja",
@@ -270,7 +258,6 @@ export const catalog = [
     brand: "Bravio",
     name: "Active Pulse",
     price: 189.9,
-    image: product16Img,
     feminine: false,
     gender: "Unissex",
     color: "Preto",
@@ -286,7 +273,6 @@ export const catalog = [
     brand: "Solenne",
     name: "Pearl 28",
     price: 379.9,
-    image: product17Img,
     feminine: true,
     gender: "Feminino",
     color: "Branco perolado",
@@ -302,7 +288,6 @@ export const catalog = [
     brand: "Solenne",
     name: "Noir 34",
     price: 329.9,
-    image: product18Img,
     feminine: true,
     gender: "Feminino",
     color: "Preto e dourado",
@@ -318,7 +303,6 @@ export const catalog = [
     brand: "Orion",
     name: "Pilot 44",
     price: 389.9,
-    image: product19Img,
     feminine: false,
     gender: "Masculino",
     color: "Marrom e preto",
@@ -334,7 +318,6 @@ export const catalog = [
     brand: "Orion",
     name: "Everyday 40",
     price: 239.9,
-    image: product20Img,
     feminine: false,
     gender: "Unissex",
     color: "Cinza",
@@ -345,6 +328,11 @@ export const catalog = [
     active: true,
   },
 ];
+
+export const catalog = produtos.map((product) => {
+  const images = obterImagens(product.sku);
+  return { ...product, image: images[0], images };
+});
 
 export const catalogIndexedById = catalog.reduce((acc, currentValue) => {
   const { id } = currentValue;

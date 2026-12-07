@@ -3,6 +3,7 @@ import { faCartPlus } from "@fortawesome/free-solid-svg-icons";
 import { useState } from "react";
 import { useCartContext } from "../../contexts/CartContext";
 import ProductActions from "./ProductActions";
+import ProductImageCarousel from "./ProductImageCarousel";
 
 const ProductDetailInfo = ({ product }) => {
   const { addtocart } = useCartContext();
@@ -70,11 +71,10 @@ const ProductDetailInfo = ({ product }) => {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-8 bg-stone-100 rounded-xl shadow-md p-6">
       <div className="flex justify-center items-center">
-        <img
-          src={product.image}
-          alt={product.name}
-          className="w-full max-w-sm rounded-lg object-contain"
-        />
+        <ProductImageCarousel
+            key={product.id}
+            product={product}
+          />
       </div>
 
       <div className="flex flex-col justify-center gap-3">

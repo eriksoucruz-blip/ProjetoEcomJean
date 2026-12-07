@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useCartContext } from "../../contexts/CartContext";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faXmark } from "@fortawesome/free-solid-svg-icons";
@@ -8,38 +9,87 @@ import { Link } from "react-router-dom";
 const CartOverlay = () => {
   const { isCartOpen, toggleSetIsCartOpen } = useCartContext();
 
+  // Bloquear a rolagem da página com o carrinho aberto
+  useEffect(() => {
+    if (!isCartOpen) return;
+
+    const overflowAnterior = document.body.style.overflow;
+
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      document.body.style.overflow = overflowAnterior;
+    };
+  }, [isCartOpen]);
+
   return (
     <div
-      className={`h-screen w-full fixed top-0 left-0 flex z-50 ${
-        isCartOpen ? "translate-x-0" : "translate-x-full"
-      }`}
+      className={`fixed inset-0 h-dvh w-full flex z-[60]
+        overflow-hidden transition-transform duration-300 ${
+          isCartOpen ? "translate-x-0" : "translate-x-full"
+        }`}
     >
+
+      {/* Fundo externo */}
       <section
         id="outside"
-        onClick={() => toggleSetIsCartOpen()}
-        className="w-3/4  text-white p-4 opacity-15 bg-slate-950"
-      ></section>
+        onClick={toggleSetIsCartOpen}
+        className="flex-1 bg-slate-950/30"
+      />
+
+      {/* Carrinho */}
       <section
         id="cart"
-        className="w-1/4 bg-slate-950 text-white p-4 min-w-96 border-l-2 border-slate-400 flex flex-col justify-between"
+        className="w-full sm:w-96 lg:w-1/4 lg:min-w-96
+        max-w-full h-full bg-slate-950 text-white
+        px-6 py-4
+        border-l-2 border-slate-400 flex flex-col
+        overflow-hidden"
       >
-        <div className="flex justify-between items-center mb-4 border-b-2 pb-2">
-          <p>Meu Carrinho</p>
-          <button>
-            <FontAwesomeIcon
-              icon={faXmark}
-              onClick={() => toggleSetIsCartOpen()}
-            />
+
+        {/* Cabeçalho fixo */}
+        <div className="flex justify-between items-center
+          mb-4 border-b-2 pb-2 shrink-0">
+
+          <p className="font-semibold">
+            Meu Carrinho
+          </p>
+
+          <button
+            type="button"
+            onClick={toggleSetIsCartOpen}
+            aria-label="Fechar carrinho"
+            className="cursor-pointer hover:text-red-400
+            transition duration-300"
+          >
+            <FontAwesomeIcon icon={faXmark} />
           </button>
+
         </div>
+
+        {/* Lista de produtos com rolagem */}
         <CartProduts />
-        <TotalPriceCell />
-        <Link to="/checkout">
-          <button className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded mt-4 w-full">
+
+        {/* Rodapé fixo */}
+        <div className="shrink-0 pt-4">
+
+          <TotalPriceCell />
+
+          <Link
+            to="/checkout"
+            onClick={toggleSetIsCartOpen}
+            className="block text-center bg-blue-600
+            hover:bg-blue-700 text-white font-bold
+            py-3 px-4 rounded-lg mt-4 w-full
+            transition duration-300"
+          >
             Finalizar Compra
-          </button>
-        </Link>
+          </Link>
+
+        </div>
+
       </section>
+
     </div>
   );
 };
