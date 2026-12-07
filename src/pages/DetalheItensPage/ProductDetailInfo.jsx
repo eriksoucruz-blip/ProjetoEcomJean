@@ -1,9 +1,11 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCartPlus } from "@fortawesome/free-solid-svg-icons";
+import { faCartPlus, faCreditCard } from "@fortawesome/free-solid-svg-icons";
 import { useState } from "react";
 import { useCartContext } from "../../contexts/CartContext";
+import { useNavigate } from "react-router-dom";
 import ProductActions from "./ProductActions";
 import ProductImageCarousel from "./ProductImageCarousel";
+
 
 const ProductDetailInfo = ({ product }) => {
   const { addtocart } = useCartContext();
@@ -15,6 +17,15 @@ const ProductDetailInfo = ({ product }) => {
     style: "currency",
     currency: "BRL",
   });
+
+  const navigate = useNavigate();
+
+  const comprarAgora = () => {
+    if (product.stock <= 0 || !product.active) return;
+
+    addtocart(product.id);
+    navigate("/checkout");
+  };
 
   const consultarFrete = async () => {
     const cepLimpo = cep.replace(/\D/g, "");
@@ -127,7 +138,19 @@ const ProductDetailInfo = ({ product }) => {
             </div>
           )}
         </div>
-
+        <button
+          type="button"
+          onClick={comprarAgora}
+          disabled={product.stock <= 0 || !product.active}
+          className="bg-blue-600 hover:bg-blue-700
+          text-white rounded-lg p-3 flex items-center
+          justify-center gap-2 transition duration-300
+          cursor-pointer disabled:opacity-50
+          disabled:cursor-not-allowed font-semibold"
+        >
+          <FontAwesomeIcon icon={faCreditCard} />
+          Comprar agora
+      </button>
         <button
           type="button"
           className="bg-slate-950 hover:bg-slate-700 text-white rounded-lg p-3 flex items-center justify-center gap-2 transition duration-300 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
