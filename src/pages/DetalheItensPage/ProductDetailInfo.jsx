@@ -1,0 +1,147 @@
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faCartPlus } from "@fortawesome/free-solid-svg-icons";
+import { useState } from "react";
+import { useCartContext } from "../../contexts/CartContext";
+import ProductActions from "./ProductActions";
+
+const ProductDetailInfo = ({ product }) => {
+  const { addtocart } = useCartContext();
+
+  const [cep, setCep] = useState("");
+  const [resultadoFrete, setResultadoFrete] = useState(null);
+
+  const precoFormatado = product.price.toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+
+  const consultarFrete = async () => {
+    const cepLimpo = cep.replace(/\D/g, "");
+
+    if (cepLimpo.length !== 8) {
+      setResultadoFrete({
+        tipo: "erro",
+        mensagem: "CEP inválido",
+      });
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `https://viacep.com.br/ws/${cepLimpo}/json/`,
+      );
+
+      const endereco = await response.json();
+
+      if (endereco.erro) {
+        setResultadoFrete({
+          tipo: "erro",
+          mensagem: "CEP não encontrado",
+        });
+        return;
+      }
+
+      const cidade = endereco.localidade?.toUpperCase();
+      const uf = endereco.uf?.toUpperCase();
+
+      const freteGratis =
+        uf === "RJ" && (cidade === "VOLTA REDONDA" || cidade === "BARRA MANSA");
+
+      if (freteGratis) {
+        setResultadoFrete({
+          tipo: "gratis",
+          mensagem: "Frete grátis para sua região 🚚",
+        });
+      } else {
+        setResultadoFrete({
+          tipo: "vendedor",
+          mensagem:
+            "Consulte um vendedor para verificar disponibilidade de entrega.",
+        });
+      }
+    } catch {
+      setResultadoFrete({
+        tipo: "erro",
+        mensagem: "Erro ao consultar CEP",
+      });
+    }
+  };
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-8 bg-stone-100 rounded-xl shadow-md p-6">
+      <div className="flex justify-center items-center">
+        <img
+          src={product.image}
+          alt={product.name}
+          className="w-full max-w-sm rounded-lg object-contain"
+        />
+      </div>
+
+      <div className="flex flex-col justify-center gap-3">
+        <p className="text-slate-500 uppercase">{product.brand}</p>
+
+        <h1 className="text-3xl font-bold text-slate-900">{product.name}</h1>
+
+        <p className="text-sm text-slate-500">Código: {product.sku}</p>
+
+        <p className="text-3xl font-bold text-green-700">{precoFormatado}</p>
+
+        <p className="text-green-600">{product.stock} unidades em estoque</p>
+
+        <div className="bg-slate-50 border border-slate-200 rounded-lg p-4">
+          <label
+            htmlFor="cep"
+            className="block text-sm font-medium text-slate-700 mb-2"
+          >
+            Calcule o frete e prazo de entrega
+          </label>
+
+          <div className="grid grid-cols-2 gap-2 w-auto ">
+            <input
+              id="cep"
+              type="text"
+              placeholder="00000-000"
+              onChange={(e) => setCep(e.target.value)}
+              className="flex-1 border border-slate-300 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500 w-auto"
+            />
+
+            <button
+              type="button"
+              onClick={consultarFrete}
+              className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg cursor-pointer w-auto transition duration-300 disabled:opacity-50 disabled:cursor-not-allowed w-auto"
+            >
+              Consultar
+            </button>
+          </div>
+          {resultadoFrete && (
+            <div
+              className={`mt-3 p-3 rounded-lg text-sm ${
+                resultadoFrete.tipo === "gratis"
+                  ? "bg-green-100 text-green-700"
+                  : resultadoFrete.tipo === "vendedor"
+                    ? "bg-yellow-100 text-yellow-700"
+                    : "bg-red-100 text-red-700"
+              }`}
+            >
+              {resultadoFrete.mensagem}
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className="bg-slate-950 hover:bg-slate-700 text-white rounded-lg p-3 flex items-center justify-center gap-2 transition duration-300 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          disabled={product.stock <= 0 || !product.active}
+          onClick={() => addtocart(product.id)}
+        >
+          <FontAwesomeIcon icon={faCartPlus} />
+          Adicionar ao carrinho
+        </button>
+
+        <ProductActions product={product} precoFormatado={precoFormatado} />
+      </div>
+    </div>
+  );
+};
+
+export default ProductDetailInfo;

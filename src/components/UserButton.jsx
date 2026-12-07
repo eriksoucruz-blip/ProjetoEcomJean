@@ -3,7 +3,11 @@ import {
   getAmountOfItemsInCart,
 } from "../contexts/CartContext";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBagShopping, faUser } from "@fortawesome/free-solid-svg-icons";
+import {
+  faBagShopping,
+  faUser,
+  faLandmark,
+} from "@fortawesome/free-solid-svg-icons";
 import { Link } from "react-router-dom";
 
 const userButtons = () => {
@@ -16,7 +20,7 @@ const userButtons = () => {
         className="px-2 text-white relative"
         onClick={() => toggleSetIsCartOpen()}
       >
-        <FontAwesomeIcon icon={faBagShopping} />
+        <FontAwesomeIcon icon={faBagShopping} size="xl" />
         {!!amountOfItems && (
           <div
             id="cart-amount"
@@ -27,7 +31,10 @@ const userButtons = () => {
         )}
       </button>
       <Link to="/history" className="px-2 text-white">
-        <FontAwesomeIcon icon={faUser} />
+        <FontAwesomeIcon icon={faLandmark} size="xl" />
+      </Link>
+      <Link to="/Logo" className="px-2 text-white">
+        <FontAwesomeIcon icon={faUser} size="xl" />
       </Link>
     </div>
   );

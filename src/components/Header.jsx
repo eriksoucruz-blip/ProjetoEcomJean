@@ -23,7 +23,13 @@ const SimplesHeader = (
 const Header = () => {
   const { pathname } = useLocation();
 
-  return <>{pathname === "/" ? CompletoHeader : SimplesHeader}</>;
+  return (
+    <>
+      {pathname === "/" || pathname.startsWith("/ProdutoSelect/")
+        ? CompletoHeader
+        : SimplesHeader}
+    </>
+  );
 };
 
 export default Header;
