@@ -8,6 +8,9 @@ import { Routes, Route } from "react-router-dom";
 import ScrollToTop from "./components/ScrollToTop";
 import CartContextProvider from "./contexts/CartContext";
 import AuthContextProvider from "./contexts/AuthContext";
+import CadastroPage from "./pages/CadastroEstoque/Cadastro/CadatroPage";
+import GestaoVendasPage from "./pages/GestaoVendas/GestaoVendasPage";
+import FinanceiroPage from "./pages/Financeiro/FinanceiroPage";
 
 function App() {
   return (
@@ -22,6 +25,9 @@ function App() {
           <Route path="/history" element={<PurchaseHistory />} />
           <Route path="/ProdutoSelect/:id" element={<DetalheitensPage />} />
           <Route path="/logon" element={<LogonPage />} />
+          <Route path="/admin/produtos/novo" element={<CadastroPage />} />
+          <Route path="/admin/vendas" element={<GestaoVendasPage />} />
+          <Route path="/admin/financeiro" element={<FinanceiroPage />} />
         </Routes>
       </CartContextProvider>
     </AuthContextProvider>

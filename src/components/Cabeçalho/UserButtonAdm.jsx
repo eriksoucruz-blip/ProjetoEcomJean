@@ -14,7 +14,7 @@ const UserButtonAdm = () => {
   return (
     <div className="flex items-center justify-end gap-3">
       <Link
-        to="/history"
+        to="/admin/vendas"
         className="px-2 text-white hover:text-blue-400
               transition duration-300"
       >
@@ -22,7 +22,7 @@ const UserButtonAdm = () => {
       </Link>
 
       <Link
-        to="/history"
+        to="/admin/produtos/novo"
         className="px-2 text-white hover:text-blue-400
               transition duration-300"
       >
@@ -38,7 +38,7 @@ const UserButtonAdm = () => {
       </Link>
 
       <Link
-        to="/history"
+        to="/admin/financeiro"
         className="px-2 text-white hover:text-blue-400
               transition duration-300"
       >
