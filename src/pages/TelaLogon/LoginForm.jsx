@@ -8,24 +8,40 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 
 import { useAuthContext } from "../../contexts/AuthContext";
+import { useLoading } from "../../contexts/LoadingContext";
 import GoogleLoginButton from "./GoogleLoginButton";
 
 const LoginForm = ({ onSuccess, onCadastro }) => {
   const { login, loginGoogle } = useAuthContext();
+  const { showLoading, hideLoading } = useLoading();
 
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [erro, setErro] = useState("");
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
+
     setErro("");
 
-    if (login(email.trim().toLowerCase(), senha)) {
-      onSuccess();
-    } else {
-      setErro("E-mail ou senha incorretos.");
+    showLoading("Validando suas credenciais...");
+
+    try {
+      const resultado = await login(email.trim().toLowerCase(), senha);
+
+      if (!resultado.sucesso) {
+        setErro(resultado.mensagem);
+        return;
+      }
+
+      onSuccess?.();
+    } catch (error) {
+      console.error("Erro ao realizar login:", error);
+
+      setErro("Não foi possível realizar o login.");
+    } finally {
+      hideLoading();
     }
   };
 
@@ -37,7 +53,6 @@ const LoginForm = ({ onSuccess, onCadastro }) => {
 
   return (
     <div className="flex flex-col gap-5">
-
       <div className="text-center">
         <h1 className="text-2xl font-bold text-slate-900">
           Bem-vindo de volta!
@@ -53,28 +68,23 @@ const LoginForm = ({ onSuccess, onCadastro }) => {
       <div className="flex items-center gap-3">
         <hr className="flex-1 border-gray-300" />
 
-        <span className="text-xs text-gray-500">
-          ou acesse com seu e-mail
-        </span>
+        <span className="text-xs text-gray-500">ou acesse com seu e-mail</span>
 
         <hr className="flex-1 border-gray-300" />
       </div>
 
       <form onSubmit={handleLogin} className="flex flex-col gap-4">
-
         {/* E-mail */}
         <div>
           <label htmlFor="login-email" className="text-sm font-medium">
             E-mail
           </label>
 
-          <div className="flex items-center gap-3 border
-            border-gray-300 bg-white rounded-lg px-3 mt-1">
-
-            <FontAwesomeIcon
-              icon={faEnvelope}
-              className="text-slate-400"
-            />
+          <div
+            className="flex items-center gap-3 border
+            border-gray-300 bg-white rounded-lg px-3 mt-1"
+          >
+            <FontAwesomeIcon icon={faEnvelope} className="text-slate-400" />
 
             <input
               id="login-email"
@@ -95,13 +105,11 @@ const LoginForm = ({ onSuccess, onCadastro }) => {
             Senha
           </label>
 
-          <div className="flex items-center gap-3 border
-            border-gray-300 bg-white rounded-lg px-3 mt-1">
-
-            <FontAwesomeIcon
-              icon={faLock}
-              className="text-slate-400"
-            />
+          <div
+            className="flex items-center gap-3 border
+            border-gray-300 bg-white rounded-lg px-3 mt-1"
+          >
+            <FontAwesomeIcon icon={faLock} className="text-slate-400" />
 
             <input
               id="login-senha"
@@ -120,17 +128,18 @@ const LoginForm = ({ onSuccess, onCadastro }) => {
               aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"}
               className="cursor-pointer text-slate-400"
             >
-              <FontAwesomeIcon
-                icon={mostrarSenha ? faEyeSlash : faEye}
-              />
+              <FontAwesomeIcon icon={mostrarSenha ? faEyeSlash : faEye} />
             </button>
           </div>
         </div>
 
         {/* Mensagem de erro */}
         {erro && (
-          <p role="alert" className="bg-red-100 text-red-700
-            text-sm p-3 rounded-lg">
+          <p
+            role="alert"
+            className="bg-red-100 text-red-700
+            text-sm p-3 rounded-lg"
+          >
             {erro}
           </p>
         )}
@@ -143,12 +152,10 @@ const LoginForm = ({ onSuccess, onCadastro }) => {
         >
           Entrar
         </button>
-
       </form>
 
       <div className="text-center text-sm text-slate-600">
         Ainda não possui uma conta?{" "}
-
         <button
           type="button"
           onClick={onCadastro}
@@ -158,7 +165,6 @@ const LoginForm = ({ onSuccess, onCadastro }) => {
           Cadastre-se
         </button>
       </div>
-
     </div>
   );
 };

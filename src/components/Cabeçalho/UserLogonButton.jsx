@@ -4,8 +4,8 @@ import { faUser, faRightFromBracket } from "@fortawesome/free-solid-svg-icons";
 import { Link } from "react-router-dom";
 
 const UserLogonButton = () => {
-  const { usuario, autenticado, logout } = useAuthContext();
-
+  const { usuario, autenticado, logout, loadingAuth } = useAuthContext();
+  if (loadingAuth) return null;
   return (
     <>
       {autenticado ? (

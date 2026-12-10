@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useAuthContext } from "../../contexts/AuthContext";
+import { useLoading } from "../../contexts/LoadingContext";
 import AddressForm from "./AddressForm";
 
 const RegisterForm = ({ onSuccess, onLogin }) => {
   const { cadastrar } = useAuthContext();
+  const { showLoading, hideLoading } = useLoading();
 
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
@@ -22,10 +24,12 @@ const RegisterForm = ({ onSuccess, onLogin }) => {
     estado: "",
   });
 
-  const inputStyle = "w-full border border-gray-300 bg-white rounded-lg p-3 text-sm outline-none focus:border-blue-500";
+  const inputStyle =
+    "w-full border border-gray-300 bg-white rounded-lg p-3 text-sm outline-none focus:border-blue-500";
 
-  const handleCadastro = (e) => {
+  const handleCadastro = async (e) => {
     e.preventDefault();
+
     setErro("");
 
     if (senha.length < 8) {
@@ -41,34 +45,50 @@ const RegisterForm = ({ onSuccess, onLogin }) => {
     const dados = {
       nome: nome.trim(),
       email: email.trim().toLowerCase(),
-      telefone,
+      telefone: telefone.trim(),
       endereco,
+      senha,
     };
 
-    if (cadastrar(dados)) {
-      onSuccess();
+    showLoading("Criando sua conta...");
+
+    try {
+      const resultado = await cadastrar(dados);
+
+      if (!resultado.sucesso) {
+        setErro(resultado.mensagem);
+        return;
+      }
+
+      if (resultado.confirmarEmail) {
+        alert(resultado.mensagem);
+
+        // Direciona para o formulário de login.
+        onLogin?.();
+        return;
+      }
+
+      onSuccess?.();
+    } catch (error) {
+      console.error("Erro no cadastro:", error);
+
+      setErro("Não foi possível realizar o cadastro.");
+    } finally {
+      hideLoading();
     }
   };
 
   return (
-    <form
-      onSubmit={handleCadastro}
-      className="flex flex-col gap-4"
-    >
-
+    <form onSubmit={handleCadastro} className="flex flex-col gap-4">
       <div className="text-center">
-        <h1 className="text-2xl font-bold text-slate-900">
-          Crie sua conta
-        </h1>
+        <h1 className="text-2xl font-bold text-slate-900">Crie sua conta</h1>
 
         <p className="text-sm text-slate-500 mt-2">
           Preencha seus dados para começar a comprar.
         </p>
       </div>
 
-      <h2 className="font-semibold text-slate-900">
-        Dados pessoais
-      </h2>
+      <h2 className="font-semibold text-slate-900">Dados pessoais</h2>
 
       {/* Nome */}
       <div>
@@ -126,16 +146,11 @@ const RegisterForm = ({ onSuccess, onLogin }) => {
       <hr className="border-gray-300 my-2" />
 
       {/* Componente de endereço */}
-      <AddressForm
-        endereco={endereco}
-        onChange={setEndereco}
-      />
+      <AddressForm endereco={endereco} onChange={setEndereco} />
 
       <hr className="border-gray-300 my-2" />
 
-      <h2 className="font-semibold text-slate-900">
-        Segurança
-      </h2>
+      <h2 className="font-semibold text-slate-900">Segurança</h2>
 
       {/* Senha */}
       <div>
@@ -175,8 +190,11 @@ const RegisterForm = ({ onSuccess, onLogin }) => {
       </div>
 
       {erro && (
-        <p role="alert" className="bg-red-100 text-red-700
-          text-sm p-3 rounded-lg">
+        <p
+          role="alert"
+          className="bg-red-100 text-red-700
+          text-sm p-3 rounded-lg"
+        >
           {erro}
         </p>
       )}
@@ -192,7 +210,6 @@ const RegisterForm = ({ onSuccess, onLogin }) => {
 
       <div className="text-center text-sm text-slate-600">
         Já possui uma conta?{" "}
-
         <button
           type="button"
           onClick={onLogin}
@@ -202,7 +219,6 @@ const RegisterForm = ({ onSuccess, onLogin }) => {
           Entrar
         </button>
       </div>
-
     </form>
   );
 };

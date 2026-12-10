@@ -2,13 +2,15 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCartPlus, faCreditCard } from "@fortawesome/free-solid-svg-icons";
 import { useState } from "react";
 import { useCartContext } from "../../contexts/CartContext";
+import { useLoading } from "../../contexts/LoadingContext";
 import { useNavigate } from "react-router-dom";
 import ProductActions from "./ProductActions";
 import ProductImageCarousel from "./ProductImageCarousel";
 
-
 const ProductDetailInfo = ({ product }) => {
   const { addtocart } = useCartContext();
+
+  const { showLoading, hideLoading } = useLoading();
 
   const [cep, setCep] = useState("");
   const [resultadoFrete, setResultadoFrete] = useState(null);
@@ -38,10 +40,19 @@ const ProductDetailInfo = ({ product }) => {
       return;
     }
 
+    // Ativa o carregamento global
+    showLoading("Consultando disponibilidade de entrega...");
+
+    setResultadoFrete(null);
+
     try {
       const response = await fetch(
         `https://viacep.com.br/ws/${cepLimpo}/json/`,
       );
+
+      if (!response.ok) {
+        throw new Error("Falha na consulta do CEP");
+      }
 
       const endereco = await response.json();
 
@@ -71,21 +82,23 @@ const ProductDetailInfo = ({ product }) => {
             "Consulte um vendedor para verificar disponibilidade de entrega.",
         });
       }
-    } catch {
+    } catch (error) {
+      console.error("Erro ao consultar CEP:", error);
+
       setResultadoFrete({
         tipo: "erro",
-        mensagem: "Erro ao consultar CEP",
+        mensagem: "Erro ao consultar CEP. Tente novamente.",
       });
+    } finally {
+      // Desativa o carregamento, mesmo em caso de erro
+      hideLoading();
     }
   };
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-8 bg-stone-100 rounded-xl shadow-md p-6">
       <div className="flex justify-center items-center">
-        <ProductImageCarousel
-            key={product.id}
-            product={product}
-          />
+        <ProductImageCarousel key={product.id} product={product} />
       </div>
 
       <div className="flex flex-col justify-center gap-3">
@@ -150,7 +163,7 @@ const ProductDetailInfo = ({ product }) => {
         >
           <FontAwesomeIcon icon={faCreditCard} />
           Comprar agora
-      </button>
+        </button>
         <button
           type="button"
           className="bg-slate-950 hover:bg-slate-700 text-white rounded-lg p-3 flex items-center justify-center gap-2 transition duration-300 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
