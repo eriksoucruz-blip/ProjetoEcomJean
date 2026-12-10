@@ -1,37 +1,76 @@
-import Header from "./components/Cabeçalho/Header";
-import Home from "./pages/HomePage/Home";
-import Checkout from "./pages/CheckoutPage/Checkout";
-import DetalheitensPage from "./pages/DetalheItensPage/DetalheitensPage";
-import PurchaseHistory from "./pages/PurchaseHistoryPage/PurchaseHistory";
-import LogonPage from "./pages/TelaLogon/LogonPage";
 import { Routes, Route } from "react-router-dom";
+
+// COMPONENTES GLOBAIS
+import Header from "./components/Cabeçalho/Header";
 import ScrollToTop from "./components/ScrollToTop";
+import LoadingOverlay from "./components/LoadingOverlay";
+import ProtectedRoute from "./components/ProtectedRoute";
+
+// CONTEXTOS
 import CartContextProvider from "./contexts/CartContext";
 import AuthContextProvider from "./contexts/AuthContext";
+import { LoadingProvider } from "./contexts/LoadingContext";
+
+// PÁGINAS PÚBLICAS
+import Home from "./pages/HomePage/Home";
+import DetalheitensPage from "./pages/DetalheItensPage/DetalheitensPage";
+import LogonPage from "./pages/TelaLogon/LogonPage";
+
+// PÁGINAS DO CLIENTE
+import Checkout from "./pages/CheckoutPage/Checkout";
+import PurchaseHistory from "./pages/PurchaseHistoryPage/PurchaseHistory";
+
+// PÁGINAS ADMINISTRATIVAS
 import CadastroPage from "./pages/CadastroEstoque/Cadastro/CadatroPage";
 import GestaoVendasPage from "./pages/GestaoVendas/GestaoVendasPage";
 import FinanceiroPage from "./pages/Financeiro/FinanceiroPage";
-import { LoadingProvider } from "./contexts/LoadingContext";
-import LoadingOverlay from "./components/LoadingOverlay";
 
 function App() {
   return (
     <LoadingProvider>
       <AuthContextProvider>
         <CartContextProvider>
+          {/* CABEÇALHO */}
           <Header />
 
+          {/* COMPONENTES GLOBAIS */}
           <LoadingOverlay />
           <ScrollToTop />
+
           <Routes>
+            {/* ROTAS PÚBLICAS */}
+
             <Route path="/" element={<Home />} />
-            <Route path="/checkout" element={<Checkout />} />
-            <Route path="/history" element={<PurchaseHistory />} />
+
             <Route path="/ProdutoSelect/:id" element={<DetalheitensPage />} />
+
             <Route path="/logon" element={<LogonPage />} />
-            <Route path="/admin/produtos/novo" element={<CadastroPage />} />
-            <Route path="/admin/vendas" element={<GestaoVendasPage />} />
-            <Route path="/admin/financeiro" element={<FinanceiroPage />} />
+
+            {/* ROTAS DE CLIENTES AUTENTICADOS */}
+
+            <Route element={<ProtectedRoute />}>
+              <Route path="/checkout" element={<Checkout />} />
+
+              <Route path="/history" element={<PurchaseHistory />} />
+            </Route>
+
+            {/* GESTÃO DE PRODUTOS */}
+
+            <Route element={<ProtectedRoute permissoes={["PRODUTOS"]} />}>
+              <Route path="/admin/produtos/novo" element={<CadastroPage />} />
+            </Route>
+
+            {/* GESTÃO DE VENDAS */}
+
+            <Route element={<ProtectedRoute permissoes={["VENDAS"]} />}>
+              <Route path="/admin/vendas" element={<GestaoVendasPage />} />
+            </Route>
+
+            {/* GESTÃO FINANCEIRA */}
+
+            <Route element={<ProtectedRoute permissoes={["FINANCEIRO"]} />}>
+              <Route path="/admin/financeiro" element={<FinanceiroPage />} />
+            </Route>
           </Routes>
         </CartContextProvider>
       </AuthContextProvider>

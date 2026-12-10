@@ -10,25 +10,9 @@ import { useAuthContext } from "../../contexts/AuthContext";
 const Header = () => {
   const { pathname } = useLocation();
 
-  const { usuario, loadingAuth } = useAuthContext();
+  const { usuario, autenticado, loadingAuth } = useAuthContext();
 
-  // Enquanto verifica o acesso, exibe somente a logo
-  if (loadingAuth) {
-    return (
-      <header
-        className="sticky top-0 left-0 right-0 w-full
-        flex items-center justify-between
-        px-4 md:px-8 py-4
-        bg-slate-950 text-base
-        shadow-xl shadow-slate-400 z-50"
-      >
-        <Link to="/">
-          <img className="h-12 md:h-16 px-2" src={logo} alt="Logo Loja" />
-        </Link>
-      </header>
-    );
-  }
-
+  // Identifica o administrador
   const isAdmin = usuario?.isAdmin === true;
 
   // Identifica as páginas
@@ -40,12 +24,22 @@ const Header = () => {
 
   // Define quais botões serão exibidos
   const renderizarBotoes = () => {
-    // Login e cadastro
+    // 1. Enquanto verifica a autenticação
+    if (loadingAuth) {
+      return null;
+    }
+
+    // 2. Login e cadastro: somente logo
     if (paginaLogin) {
       return null;
     }
 
-    // Administrador
+    // 3. Visitante: somente botão de entrar
+    if (!autenticado) {
+      return <UserLogonButton />;
+    }
+
+    // 4. Administrador
     if (isAdmin) {
       return (
         <div className="flex items-center justify-end gap-3">
@@ -55,7 +49,7 @@ const Header = () => {
       );
     }
 
-    // Home e produtos
+    // 5. Cliente na Home e detalhes dos produtos
     if (paginaCompleta) {
       return (
         <div className="flex items-center justify-end gap-3">
@@ -65,7 +59,7 @@ const Header = () => {
       );
     }
 
-    // Checkout, histórico e demais páginas
+    // 6. Cliente nas demais páginas
     return <UserLogonButton />;
   };
 
@@ -77,9 +71,13 @@ const Header = () => {
       bg-slate-950 text-base
       shadow-xl shadow-slate-400 z-50"
     >
+      {/* LOGO */}
+
       <Link to="/">
         <img className="h-12 md:h-16 px-2" src={logo} alt="Logo Loja" />
       </Link>
+
+      {/* BOTÕES CONFORME O ACESSO */}
 
       {renderizarBotoes()}
     </header>
