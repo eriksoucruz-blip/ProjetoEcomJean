@@ -1,8 +1,5 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-  faCartPlus,
-  faCreditCard,
-} from "@fortawesome/free-solid-svg-icons";
+import { faCartPlus, faCreditCard } from "@fortawesome/free-solid-svg-icons";
 
 import { useCartContext } from "../../contexts/CartContext";
 import { Link, useNavigate } from "react-router-dom";
@@ -13,6 +10,7 @@ const ProductCard = ({
   brand,
   image,
   feminine,
+  gender,
   price,
   stock,
   active,
@@ -23,7 +21,7 @@ const ProductCard = ({
   const produtoIndisponivel = stock <= 0 || !active;
 
   // Formatação do preço
-  const precoFormatado = price.toLocaleString("pt-BR", {
+  const precoFormatado = Number(price).toLocaleString("pt-BR", {
     style: "currency",
     currency: "BRL",
   });
@@ -54,7 +52,6 @@ const ProductCard = ({
         border-2
         border-gray-300"
     >
-
       {/* Imagem do produto */}
       <Link to={`/ProdutoSelect/${id}`}>
         <img
@@ -71,15 +68,12 @@ const ProductCard = ({
 
       <p>{brand}</p>
 
-      <p>{feminine ? "Feminino" : "Masculino"}</p>
+      <p>{gender || (feminine ? "Feminino" : "Masculino")}</p>
 
-      <p className="text-green-700 font-bold text-lg">
-        {precoFormatado}
-      </p>
+      <p className="text-green-700 font-bold text-lg">{precoFormatado}</p>
 
       {/* Botões de compra */}
       <div className="flex flex-col gap-2 w-full mt-2">
-
         {/* Comprar agora */}
         <button
           type="button"
@@ -112,9 +106,7 @@ const ProductCard = ({
           <FontAwesomeIcon icon={faCartPlus} />
           Adicionar ao carrinho
         </button>
-
       </div>
-
     </article>
   );
 };

@@ -125,3 +125,44 @@ export const cadastrarProduto = async (dados) => {
     throw new Error("Não foi possível concluir o cadastro do produto.");
   }
 };
+
+// CONSULTA PAGINADA DE PRODUTOS
+
+export const listarProdutos = async (
+  inicio = 0,
+  quantidade = 15,
+  filtro = null,
+) => {
+  const fim = inicio + quantidade - 1;
+
+  let consulta = supabase.from("produtos").select("*").eq("active", true);
+
+  // Filtros aplicados diretamente no banco
+  if (filtro === "Masc") {
+    consulta = consulta.in("gender", ["Masculino", "Unissex"]);
+  }
+
+  if (filtro === "Fem") {
+    consulta = consulta.in("gender", ["Feminino", "Unissex"]);
+  }
+
+  const { data, error } = await consulta
+    .order("id", { ascending: true })
+    .range(inicio, fim);
+
+  if (error) throw error;
+
+  const obterUrl = (caminho) => {
+    if (!caminho) return null;
+
+    const { data } = supabase.storage.from("produtos").getPublicUrl(caminho);
+
+    return data.publicUrl;
+  };
+
+  return (data || []).map((produto) => ({
+    ...produto,
+    image: obterUrl(produto.image),
+    images: (produto.images || []).map(obterUrl),
+  }));
+};

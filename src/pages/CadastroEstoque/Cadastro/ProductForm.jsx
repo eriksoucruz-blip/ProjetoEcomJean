@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import ProductImages from "./ProductImages";
 
@@ -12,6 +12,7 @@ import {
 const estadoInicial = {
   brand: "",
   name: "",
+  description: "",
   price: "",
   feminine: false,
   gender: "Unissex",
@@ -25,6 +26,10 @@ const estadoInicial = {
 
 const ProductForm = ({ onSave }) => {
   const [produto, setProduto] = useState(estadoInicial);
+
+  const [formKey, setFormKey] = useState(0);
+  const inputCapaRef = useRef(null);
+  const inputExtrasRef = useRef(null);
 
   const [imagemCapa, setImagemCapa] = useState(null);
   const [imagensExtras, setImagensExtras] = useState([]);
@@ -90,8 +95,30 @@ const ProductForm = ({ onSave }) => {
     setImagensExtras((anterior) => anterior.filter((_, i) => i !== index));
   };
 
+  // Limpar formulário
+  const limparFormulario = () => {
+    // Limpa os dados
+    setProduto({ ...estadoInicial });
+
+    // Limpa as imagens
+    setImagemCapa(null);
+    setImagensExtras([]);
+
+    // Limpa os campos de arquivos
+    if (inputCapaRef.current) {
+      inputCapaRef.current.value = "";
+    }
+
+    if (inputExtrasRef.current) {
+      inputExtrasRef.current.value = "";
+    }
+
+    // Reinicia o carrossel
+    setFormKey((anterior) => anterior + 1);
+  };
+
   // Salvar produto
-  const salvarProduto = (e) => {
+  const salvarProduto = async (e) => {
     e.preventDefault();
 
     if (!imagemCapa) {
@@ -99,16 +126,46 @@ const ProductForm = ({ onSave }) => {
       return;
     }
 
+    const estoque = Number(produto.stock);
+
+    if (produto.stock === "" || !Number.isInteger(estoque) || estoque < 0) {
+      alert("O estoque deve ser um número inteiro maior ou igual a zero.");
+      return;
+    }
+
+    const preco = Number(produto.price);
+
+    if (
+      produto.price === "" ||
+      !Number.isFinite(preco) ||
+      preco <= 0 ||
+      !/^\d+(\.\d{1,2})?$/.test(String(produto.price))
+    ) {
+      alert(
+        "O preço deve ser maior que zero e ter no máximo duas casas decimais.",
+      );
+      return;
+    }
+
     const dadosProduto = {
       ...produto,
-      price: Number(produto.price),
-      stock: Number(produto.stock),
+      feminine: produto.gender === "Feminino",
+      price: preco,
+      stock: estoque,
       image: imagemCapa,
       images: imagensExtras,
     };
 
-    // ID e SKU serão gerados no backend.
-    onSave?.(dadosProduto);
+    try {
+      const sucesso = await onSave(dadosProduto);
+
+      // Limpa somente quando o Supabase confirmar o cadastro
+      if (sucesso === true) {
+        limparFormulario();
+      }
+    } catch (error) {
+      console.error("Erro ao salvar produto:", error);
+    }
   };
 
   const inputClass =
@@ -117,7 +174,11 @@ const ProductForm = ({ onSave }) => {
   const labelClass = "block text-sm font-medium text-slate-700 mb-1";
 
   return (
-    <form onSubmit={salvarProduto} className="max-w-5xl mx-auto space-y-6">
+    <form
+      key={formKey}
+      onSubmit={salvarProduto}
+      className="max-w-5xl mx-auto space-y-6"
+    >
       {/* IDENTIFICAÇÃO DO PRODUTO */}
 
       <section className="bg-stone-100 rounded-xl shadow-md p-6">
@@ -148,6 +209,7 @@ const ProductForm = ({ onSave }) => {
 
               <input
                 type="file"
+                ref={inputCapaRef}
                 accept="image/*"
                 onChange={selecionarCapa}
                 className="sr-only"
@@ -257,19 +319,27 @@ const ProductForm = ({ onSave }) => {
               <option value="Híbrido">Híbrido</option>
             </select>
           </div>
-
-          <div className="flex items-center gap-3 pt-6">
-            <input
-              type="checkbox"
-              name="feminine"
-              checked={produto.feminine}
-              onChange={atualizarCampo}
-              className="w-5 h-5 accent-blue-600"
-            />
-
-            <label className="text-sm font-medium">Produto feminino</label>
-          </div>
         </div>
+      </section>
+
+      {/* DESCRIÇÃO DO PRODUTO */}
+
+      <section className="bg-stone-100 rounded-xl shadow-md p-6">
+        <h2 className="text-xl font-bold mb-5">Descrição do produto</h2>
+
+        <textarea
+          name="description"
+          value={produto.description}
+          onChange={atualizarCampo}
+          placeholder="Descreva os principais diferenciais, estilo e características do produto..."
+          rows={5}
+          maxLength={2000}
+          className={`${inputClass} resize-y`}
+        />
+
+        <p className="text-xs text-slate-500 mt-2 text-right">
+          {produto.description.length}/2000 caracteres
+        </p>
       </section>
 
       {/* INFORMAÇÕES COMERCIAIS */}
@@ -334,6 +404,7 @@ const ProductForm = ({ onSave }) => {
 
           <input
             type="file"
+            ref={inputExtrasRef}
             accept="image/*"
             multiple
             onChange={selecionarExtras}

@@ -5,11 +5,14 @@ import Header from "./components/Cabeçalho/Header";
 import ScrollToTop from "./components/ScrollToTop";
 import LoadingOverlay from "./components/LoadingOverlay";
 import ProtectedRoute from "./components/ProtectedRoute";
+import AlertDialog from "./components/AlertDialog";
+import BackButton from "./components/BackButton";
 
 // CONTEXTOS
 import CartContextProvider from "./contexts/CartContext";
 import AuthContextProvider from "./contexts/AuthContext";
 import { LoadingProvider } from "./contexts/LoadingContext";
+import { AlertProvider } from "./contexts/AlertContext";
 
 // PÁGINAS PÚBLICAS
 import Home from "./pages/HomePage/Home";
@@ -27,54 +30,60 @@ import FinanceiroPage from "./pages/Financeiro/FinanceiroPage";
 
 function App() {
   return (
-    <LoadingProvider>
-      <AuthContextProvider>
-        <CartContextProvider>
-          {/* CABEÇALHO */}
-          <Header />
+    <AlertProvider>
+      <LoadingProvider>
+        <AuthContextProvider>
+          <CartContextProvider>
+            {/* CABEÇALHO */}
+            <Header />
 
-          {/* COMPONENTES GLOBAIS */}
-          <LoadingOverlay />
-          <ScrollToTop />
+            {/* Btt Voltar */}
+            <BackButton />
 
-          <Routes>
-            {/* ROTAS PÚBLICAS */}
+            {/* COMPONENTES GLOBAIS */}
+            <LoadingOverlay />
+            <AlertDialog />
+            <ScrollToTop />
 
-            <Route path="/" element={<Home />} />
+            <Routes>
+              {/* ROTAS PÚBLICAS */}
 
-            <Route path="/ProdutoSelect/:id" element={<DetalheitensPage />} />
+              <Route path="/" element={<Home />} />
 
-            <Route path="/logon" element={<LogonPage />} />
+              <Route path="/ProdutoSelect/:id" element={<DetalheitensPage />} />
 
-            {/* ROTAS DE CLIENTES AUTENTICADOS */}
+              <Route path="/logon" element={<LogonPage />} />
 
-            <Route element={<ProtectedRoute />}>
-              <Route path="/checkout" element={<Checkout />} />
+              {/* ROTAS DE CLIENTES AUTENTICADOS */}
 
-              <Route path="/history" element={<PurchaseHistory />} />
-            </Route>
+              <Route element={<ProtectedRoute />}>
+                <Route path="/checkout" element={<Checkout />} />
 
-            {/* GESTÃO DE PRODUTOS */}
+                <Route path="/history" element={<PurchaseHistory />} />
+              </Route>
 
-            <Route element={<ProtectedRoute permissoes={["PRODUTOS"]} />}>
-              <Route path="/admin/produtos/novo" element={<CadastroPage />} />
-            </Route>
+              {/* GESTÃO DE PRODUTOS */}
 
-            {/* GESTÃO DE VENDAS */}
+              <Route element={<ProtectedRoute permissoes={["PRODUTOS"]} />}>
+                <Route path="/admin/produtos/novo" element={<CadastroPage />} />
+              </Route>
 
-            <Route element={<ProtectedRoute permissoes={["VENDAS"]} />}>
-              <Route path="/admin/vendas" element={<GestaoVendasPage />} />
-            </Route>
+              {/* GESTÃO DE VENDAS */}
 
-            {/* GESTÃO FINANCEIRA */}
+              <Route element={<ProtectedRoute permissoes={["VENDAS"]} />}>
+                <Route path="/admin/vendas" element={<GestaoVendasPage />} />
+              </Route>
 
-            <Route element={<ProtectedRoute permissoes={["FINANCEIRO"]} />}>
-              <Route path="/admin/financeiro" element={<FinanceiroPage />} />
-            </Route>
-          </Routes>
-        </CartContextProvider>
-      </AuthContextProvider>
-    </LoadingProvider>
+              {/* GESTÃO FINANCEIRA */}
+
+              <Route element={<ProtectedRoute permissoes={["FINANCEIRO"]} />}>
+                <Route path="/admin/financeiro" element={<FinanceiroPage />} />
+              </Route>
+            </Routes>
+          </CartContextProvider>
+        </AuthContextProvider>
+      </LoadingProvider>
+    </AlertProvider>
   );
 }
 

@@ -2,10 +2,12 @@ import { useState } from "react";
 import { useAuthContext } from "../../contexts/AuthContext";
 import { useLoading } from "../../contexts/LoadingContext";
 import AddressForm from "./AddressForm";
+import { useAlert } from "../../contexts/AlertContext";
 
 const RegisterForm = ({ onSuccess, onLogin }) => {
   const { cadastrar } = useAuthContext();
   const { showLoading, hideLoading } = useLoading();
+  const { alert } = useAlert();
 
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
@@ -60,13 +62,27 @@ const RegisterForm = ({ onSuccess, onLogin }) => {
         return;
       }
 
-      if (resultado.confirmarEmail) {
-        alert(resultado.mensagem);
+      hideLoading();
 
-        // Direciona para o formulário de login.
+      if (resultado.confirmarEmail) {
+        await alert({
+          tipo: "info",
+          titulo: "Cadastro realizado!",
+          mensagem:
+            "Sua conta foi criada. Verifique seu e-mail para confirmar o cadastro.",
+          textoBotao: "OK",
+        });
+
         onLogin?.();
         return;
       }
+
+      await alert({
+        tipo: "sucesso",
+        titulo: "Cadastro realizado!",
+        mensagem: "Sua conta foi criada com sucesso. Seja bem-vindo!",
+        textoBotao: "Continuar",
+      });
 
       onSuccess?.();
     } catch (error) {

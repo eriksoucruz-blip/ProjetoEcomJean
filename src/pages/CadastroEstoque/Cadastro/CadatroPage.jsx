@@ -6,32 +6,57 @@ import { cadastrarProduto } from "../../../services/produtosService";
 
 import { useLoading } from "../../../contexts/LoadingContext";
 
+import { useAlert } from "../../../contexts/AlertContext";
+
 const CadastroPage = () => {
   const { showLoading, hideLoading } = useLoading();
 
+  const { alert, confirm } = useAlert();
+
   const [mensagem, setMensagem] = useState(null);
 
+  // Salvar produto
   const salvarProduto = async (dadosProduto) => {
-    setMensagem(null);
+    // Confirma antes de cadastrar
+    const confirmado = await confirm({
+      titulo: "Confirmar cadastro",
+      mensagem: `Deseja cadastrar o produto "${dadosProduto.name}"?`,
+      textoConfirmar: "Sim, cadastrar",
+      textoCancelar: "Não",
+    });
+
+    if (!confirmado) {
+      return false;
+    }
 
     showLoading("Cadastrando produto e enviando imagens...");
 
     try {
       const produto = await cadastrarProduto(dadosProduto);
 
-      setMensagem({
+      hideLoading();
+
+      // Mostra a confirmação de sucesso
+      await alert({
         tipo: "sucesso",
-        texto: `Produto ${produto.sku} cadastrado com sucesso!`,
+        titulo: "Cadastro realizado!",
+        mensagem: `O produto ${produto.sku} foi cadastrado com sucesso.`,
+        textoBotao: "OK",
       });
+
+      return true;
     } catch (error) {
       console.error(error);
 
-      setMensagem({
-        tipo: "erro",
-        texto: error.message,
-      });
-    } finally {
       hideLoading();
+
+      await alert({
+        tipo: "erro",
+        titulo: "Erro no cadastro",
+        mensagem: error.message || "Não foi possível cadastrar o produto.",
+      });
+
+      return false;
     }
   };
 

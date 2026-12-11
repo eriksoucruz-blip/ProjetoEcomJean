@@ -10,10 +10,12 @@ import {
 import { useAuthContext } from "../../contexts/AuthContext";
 import { useLoading } from "../../contexts/LoadingContext";
 import GoogleLoginButton from "./GoogleLoginButton";
+import { useAlert } from "../../contexts/AlertContext";
 
 const LoginForm = ({ onSuccess, onCadastro }) => {
   const { login, loginGoogle } = useAuthContext();
   const { showLoading, hideLoading } = useLoading();
+  const { alert } = useAlert();
 
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
@@ -22,7 +24,6 @@ const LoginForm = ({ onSuccess, onCadastro }) => {
 
   const handleLogin = async (e) => {
     e.preventDefault();
-
     setErro("");
 
     showLoading("Validando suas credenciais...");
@@ -35,10 +36,18 @@ const LoginForm = ({ onSuccess, onCadastro }) => {
         return;
       }
 
+      hideLoading();
+
+      await alert({
+        tipo: "sucesso",
+        titulo: "Login realizado!",
+        mensagem: "Bem-vindo ao ProjetoEcomJean!",
+        textoBotao: "Continuar",
+      });
+
       onSuccess?.();
     } catch (error) {
       console.error("Erro ao realizar login:", error);
-
       setErro("Não foi possível realizar o login.");
     } finally {
       hideLoading();

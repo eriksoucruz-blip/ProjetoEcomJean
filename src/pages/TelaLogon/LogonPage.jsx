@@ -12,16 +12,13 @@ const LogonPage = () => {
   const cadastroAtivo = searchParams.get("modo") === "cadastro";
 
   const handleSuccess = () => {
-  const retorno = searchParams.get("retorno");
+    const retorno = searchParams.get("retorno");
 
-    navigate(
-      retorno === "checkout" ? "/checkout" : "/",
-      { replace: true }
-    );
+    navigate(retorno === "checkout" ? "/checkout" : "/", { replace: true });
   };
 
   const alterarModo = (modo) => {
-  const params = new URLSearchParams(searchParams);
+    const params = new URLSearchParams(searchParams);
 
     if (modo === "cadastro") {
       params.set("modo", "cadastro");
@@ -34,26 +31,13 @@ const LogonPage = () => {
 
   return (
     <section className="min-h-screen bg-slate-100 p-4 md:p-8">
-
       <div className="max-w-lg mx-auto">
-
-        {/* Voltar */}
-        <button
-          type="button"
-          onClick={() => navigate(-1)}
-          className="flex items-center gap-2 text-slate-600
-          hover:text-blue-600 mb-6 cursor-pointer"
+        <div
+          className="bg-white rounded-2xl shadow-lg
+          overflow-hidden border border-gray-200"
         >
-          <FontAwesomeIcon icon={faArrowLeft} />
-          Voltar
-        </button>
-
-        <div className="bg-white rounded-2xl shadow-lg
-          overflow-hidden border border-gray-200">
-
           {/* Seletor Login / Cadastro */}
           <div className="grid grid-cols-2 bg-slate-100">
-
             <button
               type="button"
               onClick={() => alterarModo("login")}
@@ -69,9 +53,7 @@ const LogonPage = () => {
 
             <button
               type="button"
-              onClick={() =>
-                alterarModo("cadastro")
-              }
+              onClick={() => alterarModo("cadastro")}
               className={`p-4 text-sm font-semibold cursor-pointer
                 transition duration-300 ${
                   cadastroAtivo
@@ -81,12 +63,10 @@ const LogonPage = () => {
             >
               Criar conta
             </button>
-
           </div>
 
           {/* Formulário ativo */}
           <div className="p-6 md:p-8">
-
             {cadastroAtivo ? (
               <RegisterForm
                 onSuccess={handleSuccess}
@@ -95,20 +75,15 @@ const LogonPage = () => {
             ) : (
               <LoginForm
                 onSuccess={handleSuccess}
-                onCadastro={() =>
-                  alterarModo("cadastro")
-                }
+                onCadastro={() => alterarModo("cadastro")}
               />
             )}
-
           </div>
-
         </div>
 
         <p className="text-center text-xs text-slate-500 mt-6">
           Ambiente demonstrativo de autenticação.
         </p>
-
       </div>
     </section>
   );
