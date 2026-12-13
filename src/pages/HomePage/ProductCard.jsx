@@ -2,6 +2,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCartPlus, faCreditCard } from "@fortawesome/free-solid-svg-icons";
 
 import { useCartContext } from "../../contexts/CartContext";
+import { useAuthContext } from "../../contexts/AuthContext";
 import { Link, useNavigate } from "react-router-dom";
 
 const ProductCard = ({
@@ -14,9 +15,11 @@ const ProductCard = ({
   price,
   stock,
   active,
+  produtoAgrupado = false,
 }) => {
   const { addtocart } = useCartContext();
   const navigate = useNavigate();
+  const { autenticado } = useAuthContext();
 
   const produtoIndisponivel = stock <= 0 || !active;
 
@@ -32,6 +35,42 @@ const ProductCard = ({
 
     addtocart(id);
     navigate("/checkout");
+  };
+
+  const verificarLogin = async () => {
+    if (autenticado) return true;
+
+    const confirmado = await confirm({
+      tipo: "info",
+      titulo: "Acesse sua conta",
+      mensagem:
+        "Para adicionar produtos ao carrinho, é necessário entrar na sua conta. Deseja fazer login?",
+      textoConfirmar: "Fazer login",
+      textoCancelar: "Agora não",
+    });
+
+    if (confirmado) {
+      navigate("/logon", {
+        state: {
+          from: {
+            pathname: window.location.pathname,
+            search: window.location.search,
+          },
+        },
+      });
+    }
+
+    return false;
+  };
+
+  // Adicionar ao carrinho
+  const adicionarCarrinho = () => {
+    if (!autenticado) {
+      navigate("/logon");
+      return;
+    }
+
+    addtocart(id);
   };
 
   return (
@@ -72,40 +111,54 @@ const ProductCard = ({
 
       <p className="text-green-700 font-bold text-lg">{precoFormatado}</p>
 
-      {/* Botões de compra */}
-      <div className="flex flex-col gap-2 w-full mt-2">
-        {/* Comprar agora */}
-        <button
-          type="button"
-          className="bg-blue-600 hover:bg-blue-700
-          hover:scale-105 rounded-md text-white
-          transition duration-300 flex items-center
-          justify-center gap-2 p-2 w-full text-sm
-          cursor-pointer disabled:opacity-50
-          disabled:cursor-not-allowed"
-          disabled={produtoIndisponivel}
-          onClick={comprarAgora}
-        >
-          <FontAwesomeIcon icon={faCreditCard} />
-          Comprar agora
-        </button>
+      {/* BOTÕES DE COMPRA */}
 
-        {/* Adicionar ao carrinho */}
-        <button
-          type="button"
-          className="bg-slate-900 hover:bg-slate-700
-          hover:scale-105 rounded-md text-slate-100
-          transition duration-300 flex items-center
-          justify-center gap-2 p-2 w-full
-          cursor-pointer disabled:opacity-50
-          disabled:cursor-not-allowed"
-          disabled={produtoIndisponivel}
-          onClick={() => addtocart(id)}
-          aria-label={`Adicionar ${name} ao carrinho`}
-        >
-          <FontAwesomeIcon icon={faCartPlus} />
-          Adicionar ao carrinho
-        </button>
+      <div className="flex flex-col gap-2 w-full mt-2">
+        {produtoAgrupado ? (
+          // PRODUTO AGRUPADO
+
+          <Link
+            to={`/ProdutoSelect/${id}`}
+            className="bg-blue-600 hover:bg-blue-700
+            rounded-md text-white transition duration-300
+            flex items-center justify-center gap-2
+            p-2 w-full text-sm font-medium"
+          >
+            Ver opções disponíveis
+          </Link>
+        ) : (
+          // PRODUTO INDIVIDUAL
+
+          <>
+            <button
+              type="button"
+              disabled={produtoIndisponivel}
+              onClick={comprarAgora}
+              className="bg-blue-600 hover:bg-blue-700
+              rounded-md text-white transition duration-300
+              flex items-center justify-center gap-2
+              p-2 w-full text-sm cursor-pointer
+              disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <FontAwesomeIcon icon={faCreditCard} />
+              Comprar agora
+            </button>
+
+            <button
+              type="button"
+              disabled={produtoIndisponivel}
+              onClick={adicionarCarrinho}
+              className="bg-slate-900 hover:bg-slate-700
+              rounded-md text-white transition duration-300
+              flex items-center justify-center gap-2
+              p-2 w-full text-sm cursor-pointer
+              disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <FontAwesomeIcon icon={faCartPlus} />
+              Adicionar ao carrinho
+            </button>
+          </>
+        )}
       </div>
     </article>
   );

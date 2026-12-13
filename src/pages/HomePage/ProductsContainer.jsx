@@ -14,6 +14,7 @@ const ProductsContainer = ({ searchParams }) => {
     temMais,
     erro,
     carregarMais,
+    tentarNovamente,
   } = useInfiniteProducts(filtro);
 
   if (carregamentoInicial) {
@@ -37,18 +38,32 @@ const ProductsContainer = ({ searchParams }) => {
       {/* MENSAGEM DE ERRO */}
 
       {erro && (
-        <p className="text-center text-red-600 mt-4">
-          Não foi possível carregar os produtos.
-        </p>
+        <div role="alert" className="flex flex-col items-center gap-2 mt-4 px-4">
+          <p className="text-center text-red-600 text-sm">
+            {produtos.length > 0
+              ? "Não foi possível atualizar o catálogo. Exibindo os últimos dados carregados."
+              : "Não foi possível carregar os produtos."}
+          </p>
+          <button
+            type="button"
+            onClick={tentarNovamente}
+            disabled={carregando}
+            className="bg-blue-600 hover:bg-blue-700 text-white rounded-lg px-4 py-2 cursor-pointer disabled:opacity-50"
+          >
+            Tentar novamente
+          </button>
+        </div>
       )}
 
       {/* CARREGAMENTO PROGRESSIVO */}
 
-      <InfiniteScrollTrigger
-        onLoadMore={carregarMais}
-        carregando={carregando}
-        temMais={temMais}
-      />
+      {!erro && (
+        <InfiniteScrollTrigger
+          onLoadMore={carregarMais}
+          carregando={carregando}
+          temMais={temMais}
+        />
+      )}
     </>
   );
 };

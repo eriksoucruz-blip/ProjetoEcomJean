@@ -1,29 +1,21 @@
-import { useCartContext } from "../../contexts/CartContext";
-import { catalogIndexedById } from "../../utils/catalog";
+const TotalPriceCell = ({ produtos = [], cartItems = {} }) => {
+  const totalPrice = produtos.reduce((total, produto) => {
+    const quantidade = Number(cartItems[produto.id] || 0);
+    const preco = Number(produto.price) || 0;
 
-function calculateTotalPrice(cartObject) {
-  let Price = 0;
+    return total + preco * quantidade;
+  }, 0);
 
-  for (const cartItemId in cartObject) {
-    Price += catalogIndexedById[cartItemId].price * cartObject[cartItemId];
-  }
-
-  return Price;
-}
-
-const TotalPriceCell = () => {
-  const { cartItems } = useCartContext();
-  const totalPrice = calculateTotalPrice(cartItems);
+  const totalFormatado = totalPrice.toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
 
   return (
     <section className="flex gap-2 justify-between items-center border-t-2 pt-2">
       <p>Total:</p>
-      <p>
-        {totalPrice.toLocaleString("pt-BR", {
-          style: "currency",
-          currency: "BRL",
-        })}
-      </p>
+
+      <p className="font-bold text-lg">{totalFormatado}</p>
     </section>
   );
 };

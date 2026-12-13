@@ -27,6 +27,7 @@ import PurchaseHistory from "./pages/PurchaseHistoryPage/PurchaseHistory";
 import CadastroPage from "./pages/CadastroEstoque/Cadastro/CadatroPage";
 import GestaoVendasPage from "./pages/GestaoVendas/GestaoVendasPage";
 import FinanceiroPage from "./pages/Financeiro/FinanceiroPage";
+import FamilyPage from "./pages/CadastroEstoque/Cadastro/FamilyPage";
 
 function App() {
   return (
@@ -62,10 +63,12 @@ function App() {
                 <Route path="/history" element={<PurchaseHistory />} />
               </Route>
 
-              {/* GESTÃO DE PRODUTOS */}
+              {/* GESTÃO DE PRODUTOS E FAMÍLIAS */}
 
               <Route element={<ProtectedRoute permissoes={["PRODUTOS"]} />}>
                 <Route path="/admin/produtos/novo" element={<CadastroPage />} />
+
+                <Route path="/admin/familias" element={<FamilyPage />} />
               </Route>
 
               {/* GESTÃO DE VENDAS */}

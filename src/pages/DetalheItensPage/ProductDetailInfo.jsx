@@ -3,12 +3,15 @@ import { faCartPlus, faCreditCard } from "@fortawesome/free-solid-svg-icons";
 import { useState } from "react";
 import { useCartContext } from "../../contexts/CartContext";
 import { useLoading } from "../../contexts/LoadingContext";
+import { useAuthContext } from "../../contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import ProductActions from "./ProductActions";
 import ProductImageCarousel from "./ProductImageCarousel";
+import ProductVariantSelector from "./ProductVariantSelector";
 
 const ProductDetailInfo = ({ product }) => {
   const { addtocart } = useCartContext();
+  const { autenticado } = useAuthContext();
 
   const { showLoading, hideLoading } = useLoading();
 
@@ -95,10 +98,28 @@ const ProductDetailInfo = ({ product }) => {
     }
   };
 
+  const adicionarCarrinho = () => {
+    if (!autenticado) {
+      navigate("/logon");
+      return;
+    }
+
+    addtocart(product.id);
+  };
+
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-8 bg-stone-100 rounded-xl shadow-md p-6">
-      <div className="flex justify-center items-center">
-        <ProductImageCarousel key={product.id} product={product} />
+      {/* COLUNA ESQUERDA: IMAGENS E VARIAÇÕES */}
+      <div className="flex flex-col gap-4 w-full min-w-0">
+        {/* CARROSSEL */}
+
+        <div className="flex justify-center items-center w-full">
+          <ProductImageCarousel key={product.id} product={product} />
+        </div>
+
+        {/* VARIAÇÕES DO PRODUTO */}
+
+        <ProductVariantSelector product={product} />
       </div>
 
       <div className="flex flex-col justify-center gap-3">
@@ -168,7 +189,7 @@ const ProductDetailInfo = ({ product }) => {
           type="button"
           className="bg-slate-950 hover:bg-slate-700 text-white rounded-lg p-3 flex items-center justify-center gap-2 transition duration-300 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           disabled={product.stock <= 0 || !product.active}
-          onClick={() => addtocart(product.id)}
+          onClick={() => adicionarCarrinho()}
         >
           <FontAwesomeIcon icon={faCartPlus} />
           Adicionar ao carrinho

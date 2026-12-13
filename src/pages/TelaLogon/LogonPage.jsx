@@ -1,20 +1,19 @@
-import { useSearchParams, useNavigate } from "react-router-dom";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faArrowLeft } from "@fortawesome/free-solid-svg-icons";
+import { useSearchParams, useNavigate, useLocation } from "react-router-dom";
 
 import LoginForm from "./LoginForm";
 import RegisterForm from "./RegisterForm";
 
 const LogonPage = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const cadastroAtivo = searchParams.get("modo") === "cadastro";
 
   const handleSuccess = () => {
-    const retorno = searchParams.get("retorno");
+    const retorno = location.state?.from;
 
-    navigate(retorno === "checkout" ? "/checkout" : "/", { replace: true });
+    navigate(retorno || "/", { replace: true });
   };
 
   const alterarModo = (modo) => {
@@ -26,7 +25,10 @@ const LogonPage = () => {
       params.delete("modo");
     }
 
-    setSearchParams(params);
+    setSearchParams(params, {
+      state: location.state,
+      replace: true,
+    });
   };
 
   return (

@@ -10,9 +10,7 @@ import {
 const MINIATURAS_VISIVEIS = 4;
 
 const ProductImageCarousel = ({ product }) => {
-  const images = product.images?.length
-    ? product.images
-    : [product.image].filter(Boolean);
+  const images = [product.image, ...(product.images || [])].filter(Boolean);
 
   const total = images.length;
   const maxInicio = Math.max(0, total - MINIATURAS_VISIVEIS);

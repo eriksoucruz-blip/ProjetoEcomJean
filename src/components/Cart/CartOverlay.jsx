@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useState, useEffect } from "react";
+import { buscarProdutosCarrinho } from "../../services/produtosService";
 import { useCartContext } from "../../contexts/CartContext";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faXmark } from "@fortawesome/free-solid-svg-icons";
@@ -7,7 +8,58 @@ import TotalPriceCell from "./TotalPriceCell";
 import { Link } from "react-router-dom";
 
 const CartOverlay = () => {
-  const { isCartOpen, toggleSetIsCartOpen } = useCartContext();
+  const { isCartOpen, toggleSetIsCartOpen, cartItems } = useCartContext();
+
+  const [produtos, setProdutos] = useState([]);
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState(null);
+
+  const chaveIds = Object.keys(cartItems)
+    .sort((a, b) => Number(a) - Number(b))
+    .join(",");
+
+  useEffect(() => {
+    if (!isCartOpen) return;
+
+    if (!chaveIds) {
+      setProdutos([]);
+      setErro(null);
+      return;
+    }
+
+    let ativo = true;
+
+    const carregarProdutos = async () => {
+      setCarregando(true);
+      setErro(null);
+
+      try {
+        const ids = chaveIds.split(",").map(Number);
+
+        const dados = await buscarProdutosCarrinho(ids);
+
+        if (ativo) {
+          setProdutos(dados);
+        }
+      } catch (error) {
+        console.error("Erro ao carregar carrinho:", error);
+
+        if (ativo) {
+          setErro("Não foi possível carregar os produtos.");
+        }
+      } finally {
+        if (ativo) {
+          setCarregando(false);
+        }
+      }
+    };
+
+    carregarProdutos();
+
+    return () => {
+      ativo = false;
+    };
+  }, [chaveIds, isCartOpen]);
 
   // Bloquear a rolagem da página com o carrinho aberto
   useEffect(() => {
@@ -29,7 +81,6 @@ const CartOverlay = () => {
           isCartOpen ? "translate-x-0" : "translate-x-full"
         }`}
     >
-
       {/* Fundo externo */}
       <section
         id="outside"
@@ -46,14 +97,12 @@ const CartOverlay = () => {
         border-l-2 border-slate-400 flex flex-col
         overflow-hidden"
       >
-
         {/* Cabeçalho fixo */}
-        <div className="flex justify-between items-center
-          mb-4 border-b-2 pb-2 shrink-0">
-
-          <p className="font-semibold">
-            Meu Carrinho
-          </p>
+        <div
+          className="flex justify-between items-center
+          mb-4 border-b-2 pb-2 shrink-0"
+        >
+          <p className="font-semibold">Meu Carrinho</p>
 
           <button
             type="button"
@@ -64,16 +113,19 @@ const CartOverlay = () => {
           >
             <FontAwesomeIcon icon={faXmark} />
           </button>
-
         </div>
 
         {/* Lista de produtos com rolagem */}
-        <CartProduts />
+        <CartProduts
+          produtos={produtos}
+          cartItems={cartItems}
+          carregando={carregando}
+          erro={erro}
+        />
 
         {/* Rodapé fixo */}
         <div className="shrink-0 pt-4">
-
-          <TotalPriceCell />
+          <TotalPriceCell produtos={produtos} cartItems={cartItems} />
 
           <Link
             to="/checkout"
@@ -85,11 +137,8 @@ const CartOverlay = () => {
           >
             Finalizar Compra
           </Link>
-
         </div>
-
       </section>
-
     </div>
   );
 };

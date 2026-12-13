@@ -2,6 +2,10 @@ import { supabase } from "../lib/supabase";
 
 const BUCKET = "produtos";
 
+// =====================================================
+// VALIDAR IMAGENS
+// =====================================================
+
 const extensaoImagem = (arquivo) => {
   const extensoes = {
     "image/jpeg": "jpg",
@@ -22,6 +26,10 @@ const extensaoImagem = (arquivo) => {
   return extensao;
 };
 
+// =====================================================
+// ENVIAR IMAGEM AO STORAGE
+// =====================================================
+
 const enviarImagem = async (arquivo, caminho) => {
   const { error } = await supabase.storage
     .from(BUCKET)
@@ -35,45 +43,139 @@ const enviarImagem = async (arquivo, caminho) => {
   return caminho;
 };
 
+// =====================================================
+// CADASTRAR PRODUTO
+// =====================================================
+
 export const cadastrarProduto = async (dados) => {
   const { image, images = [], ...produto } = dados;
 
-  if (!image) {
-    throw new Error("Selecione uma imagem de capa.");
+  // ---------------------------------------------------
+  // 1. CONSULTAR CONFIGURAÇÕES DA FAMÍLIA
+  // ---------------------------------------------------
+
+  if (!produto.familia_id) {
+    throw new Error("Selecione uma família para o produto.");
   }
 
-  // Valida os arquivos antes de criar o produto.
-  extensaoImagem(image);
-  images.forEach(extensaoImagem);
+  const { data: familia, error: erroFamilia } = await supabase
+    .from("familias_produtos")
+    .select(
+      `
+        id,
+        nome,
+        brand,
+        category,
+        tipo,
+        ativo,
+        imagens_compartilhadas,
+        image
+      `,
+    )
+    .eq("id", produto.familia_id)
+    .single();
 
-  // 1. Cadastrar produto para gerar ID e SKU.
+  if (erroFamilia) throw erroFamilia;
+
+  if (!familia.ativo) {
+    throw new Error("A família selecionada está inativa.");
+  }
+
+  // ---------------------------------------------------
+  // 2. DEFINIR O MODO DE IMAGENS
+  // ---------------------------------------------------
+
+  const imagensCompartilhadas = familia.imagens_compartilhadas === true;
+
+  // Valida a capa compartilhada
+  if (imagensCompartilhadas && !familia.image) {
+    throw new Error("A família selecionada não possui imagem de capa.");
+  }
+
+  // Valida os arquivos individuais
+  if (!imagensCompartilhadas) {
+    if (!image) {
+      throw new Error("Selecione uma imagem de capa.");
+    }
+
+    extensaoImagem(image);
+
+    images.forEach(extensaoImagem);
+  }
+
+  // ---------------------------------------------------
+  // 3. PREPARAR DADOS DO PRODUTO
+  // ---------------------------------------------------
+
+  const dadosProduto = {
+    ...produto,
+
+    // Informações definidas pela família
+    brand: familia.brand,
+    category: familia.category,
+    type: familia.tipo,
+
+    // Os caminhos das imagens serão definidos depois
+    image: null,
+    images: [],
+  };
+
+  // ---------------------------------------------------
+  // 4. CADASTRO COM IMAGENS COMPARTILHADAS
+  // ---------------------------------------------------
+
+  if (imagensCompartilhadas) {
+    const { data: produtoCadastrado, error } = await supabase
+      .from("produtos")
+      .insert(dadosProduto)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    return produtoCadastrado;
+  }
+
+  // ---------------------------------------------------
+  // 5. CADASTRO COM IMAGENS INDIVIDUAIS
+  // ---------------------------------------------------
+
   const { data: novoProduto, error: erroCadastro } = await supabase
     .from("produtos")
-    .insert(produto)
+    .insert(dadosProduto)
     .select("id, sku")
     .single();
 
   if (erroCadastro) throw erroCadastro;
 
   const { id, sku } = novoProduto;
+
   const caminhosEnviados = [];
 
   try {
-    // 2. Enviar imagem de capa.
+    // -------------------------------------------------
+    // 6. ENVIAR IMAGEM DE CAPA
+    // -------------------------------------------------
+
     const extensaoCapa = extensaoImagem(image);
 
     const caminhoCapa = `${sku}/capa/${sku}-01.${extensaoCapa}`;
 
     await enviarImagem(image, caminhoCapa);
+
     caminhosEnviados.push(caminhoCapa);
 
-    // 3. Enviar imagens adicionais.
+    // -------------------------------------------------
+    // 7. ENVIAR IMAGENS ADICIONAIS
+    // -------------------------------------------------
+
     const caminhosExtras = [];
 
     for (let index = 0; index < images.length; index++) {
       const arquivo = images[index];
 
       const numero = String(index + 2).padStart(2, "0");
+
       const extensao = extensaoImagem(arquivo);
 
       const caminho = `${sku}/galeria/${sku}-${numero}.${extensao}`;
@@ -81,10 +183,14 @@ export const cadastrarProduto = async (dados) => {
       await enviarImagem(arquivo, caminho);
 
       caminhosEnviados.push(caminho);
+
       caminhosExtras.push(caminho);
     }
 
-    // 4. Atualizar os caminhos no banco.
+    // -------------------------------------------------
+    // 8. ATUALIZAR CAMINHOS DAS IMAGENS
+    // -------------------------------------------------
+
     const { data: produtoCompleto, error: erroAtualizacao } = await supabase
       .from("produtos")
       .update({
@@ -95,24 +201,32 @@ export const cadastrarProduto = async (dados) => {
       .select()
       .single();
 
-    if (erroAtualizacao) throw erroAtualizacao;
+    if (erroAtualizacao) {
+      throw erroAtualizacao;
+    }
 
     return produtoCompleto;
   } catch (error) {
-    console.error("Erro ao enviar imagens:", error);
+    console.error("Erro ao enviar imagens do produto:", error);
 
-    // Remove os arquivos enviados parcialmente.
+    // -------------------------------------------------
+    // 9. LIMPAR IMAGENS ENVIADAS PARCIALMENTE
+    // -------------------------------------------------
+
     if (caminhosEnviados.length > 0) {
       const { error: erroRemocao } = await supabase.storage
         .from(BUCKET)
         .remove(caminhosEnviados);
 
       if (erroRemocao) {
-        console.error("Erro ao limpar imagens:", erroRemocao);
+        console.error("Erro ao remover imagens:", erroRemocao);
       }
     }
 
-    // Remove o cadastro incompleto, caso a política permita.
+    // -------------------------------------------------
+    // 10. REMOVER CADASTRO INCOMPLETO
+    // -------------------------------------------------
+
     const { error: erroExclusao } = await supabase
       .from("produtos")
       .delete()
@@ -126,29 +240,182 @@ export const cadastrarProduto = async (dados) => {
   }
 };
 
-// CONSULTA PAGINADA DE PRODUTOS
+// =====================================================
+// LISTAR PRODUTOS DA VITRINE
+// =====================================================
 
 export const listarProdutos = async (
   inicio = 0,
   quantidade = 15,
   filtro = null,
 ) => {
-  const fim = inicio + quantidade - 1;
+  // Consulta a vitrine já agrupada e paginada
+  const { data, error } = await supabase.rpc("listar_vitrine", {
+    p_inicio: inicio,
+    p_quantidade: quantidade,
+    p_filtro: filtro,
+  });
 
-  let consulta = supabase.from("produtos").select("*").eq("active", true);
-
-  // Filtros aplicados diretamente no banco
-  if (filtro === "Masc") {
-    consulta = consulta.in("gender", ["Masculino", "Unissex"]);
+  if (error) {
+    console.error("Erro ao carregar vitrine:", error);
+    throw error;
   }
 
-  if (filtro === "Fem") {
-    consulta = consulta.in("gender", ["Feminino", "Unissex"]);
-  }
+  // Converte caminhos do Storage em URLs públicas
+  const obterUrl = (caminho) => {
+    if (!caminho) return null;
 
-  const { data, error } = await consulta
-    .order("id", { ascending: true })
-    .range(inicio, fim);
+    const { data } = supabase.storage.from("produtos").getPublicUrl(caminho);
+
+    return data.publicUrl;
+  };
+
+  return (data || []).map((item) => {
+    const produto = item.produto;
+    const familia = item.familia;
+
+    const imagensCompartilhadas = familia?.imagens_compartilhadas === true;
+
+    const exibicaoVitrine = familia?.exibicao_vitrine || "individual";
+
+    const caminhoCapa = imagensCompartilhadas ? familia.image : produto.image;
+
+    const caminhosGaleria = imagensCompartilhadas
+      ? familia.images || []
+      : produto.images || [];
+
+    return {
+      ...produto,
+
+      familia,
+
+      image: obterUrl(caminhoCapa),
+
+      images: caminhosGaleria.map(obterUrl).filter(Boolean),
+
+      imagens_compartilhadas: imagensCompartilhadas,
+
+      exibicao_vitrine: exibicaoVitrine,
+
+      produtoAgrupado: exibicaoVitrine === "agrupado",
+    };
+  });
+};
+
+export const buscarProdutoPorId = async (id) => {
+  const { data: produto, error } = await supabase
+    .from("produtos")
+    .select(
+      `
+      *,
+      familia:familias_produtos!familia_id (
+        id,
+        nome,
+        brand,
+        category,
+        tipo,
+        ativo,
+        varia_tamanho,
+        varia_cor,
+        varia_material_caixa,
+        varia_material_pulseira,
+        imagens_compartilhadas,
+        image,
+        images
+      )
+    `,
+    )
+    .eq("id", id)
+    .eq("active", true)
+    .maybeSingle();
+
+  if (error) throw error;
+
+  if (!produto) return null;
+
+  const familia = produto.familia;
+
+  const imagensCompartilhadas = familia?.imagens_compartilhadas === true;
+
+  const obterUrl = (caminho) => {
+    if (!caminho) return null;
+
+    const { data } = supabase.storage.from("produtos").getPublicUrl(caminho);
+
+    return data.publicUrl;
+  };
+
+  const caminhoCapa = imagensCompartilhadas ? familia.image : produto.image;
+
+  const caminhosGaleria = imagensCompartilhadas
+    ? familia.images || []
+    : produto.images || [];
+
+  return {
+    ...produto,
+
+    image: obterUrl(caminhoCapa),
+
+    images: caminhosGaleria.map(obterUrl).filter(Boolean),
+
+    imagens_compartilhadas: imagensCompartilhadas,
+  };
+};
+
+// CONSULTAR VARIAÇÕES DE UMA FAMÍLIA
+
+export const buscarVariacoesFamilia = async (familiaId) => {
+  if (!familiaId) return [];
+
+  const { data, error } = await supabase
+    .from("produtos")
+    .select(
+      `
+      id,
+      sku,
+      name,
+      color,
+      tamanho,
+      caseMaterial,
+      strapMaterial,
+      price,
+      stock,
+      active
+    `,
+    )
+    .eq("familia_id", familiaId)
+    .eq("active", true)
+    .order("id", { ascending: true });
+
+  if (error) throw error;
+
+  return data || [];
+};
+
+// CONSULTAR PRODUTOS DO CARRINHO
+export const buscarProdutosCarrinho = async (ids) => {
+  if (!ids.length) return [];
+
+  const { data, error } = await supabase
+    .from("produtos")
+    .select(
+      `
+      id,
+      sku,
+      name,
+      brand,
+      price,
+      stock,
+      active,
+      image,
+      familia_id,
+      familia:familias_produtos!familia_id (
+        imagens_compartilhadas,
+        image
+      )
+    `,
+    )
+    .in("id", ids);
 
   if (error) throw error;
 
@@ -160,9 +427,17 @@ export const listarProdutos = async (
     return data.publicUrl;
   };
 
-  return (data || []).map((produto) => ({
-    ...produto,
-    image: obterUrl(produto.image),
-    images: (produto.images || []).map(obterUrl),
-  }));
+  return (data || []).map((produto) => {
+    const imagemCompartilhada =
+      produto.familia?.imagens_compartilhadas === true;
+
+    const caminhoCapa = imagemCompartilhada
+      ? produto.familia.image
+      : produto.image;
+
+    return {
+      ...produto,
+      image: obterUrl(caminhoCapa),
+    };
+  });
 };
