@@ -1,26 +1,26 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useState, useCallback } from "react";
 
 const LoadingContext = createContext(null);
 
 export const LoadingProvider = ({ children }) => {
   const [loading, setLoading] = useState(false);
+  const [loadingMessage, setLoadingMessage] = useState("");
 
-  const [mensagem, setMensagem] = useState("Carregando, aguarde...");
-
-  const showLoading = (texto = "Carregando, aguarde...") => {
-    setMensagem(texto);
+  const showLoading = useCallback((mensagem = "Carregando...") => {
+    setLoadingMessage(mensagem);
     setLoading(true);
-  };
+  }, []);
 
-  const hideLoading = () => {
+  const hideLoading = useCallback(() => {
     setLoading(false);
-  };
+    setLoadingMessage("");
+  }, []);
 
   return (
     <LoadingContext.Provider
       value={{
         loading,
-        mensagem,
+        loadingMessage,
         showLoading,
         hideLoading,
       }}

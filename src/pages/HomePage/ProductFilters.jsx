@@ -141,7 +141,16 @@ const ProductFilters = () => {
   const labelClass = "block text-xs font-medium text-slate-600 mb-1";
 
   return (
-    <section className="bg-stone-100 rounded-xl shadow-sm p-3 sm:p-5 mb-4 sm:mb-6">
+    <section
+      className="
+              sticky top-20 z-40
+              bg-stone-100
+              rounded-xl shadow-md
+              border border-slate-200
+              p-3 sm:p-4
+              mb-4
+            "
+    >
       {/* ====================================== */}
       {/* CATEGORIAS */}
       {/* ====================================== */}
@@ -183,7 +192,6 @@ const ProductFilters = () => {
           aria-expanded={mostrarFiltros}
           aria-controls="filtros-avancados"
           className={`
-            sm:hidden
             flex items-center justify-center gap-2
             rounded-lg px-3 py-2
             text-xs font-semibold
@@ -217,11 +225,10 @@ const ProductFilters = () => {
       <div
         id="filtros-avancados"
         className={`
-          ${mostrarFiltros ? "grid" : "hidden"}
-          sm:grid
-          grid-cols-1 sm:grid-cols-2 lg:grid-cols-12
-          gap-3
-        `}
+            ${mostrarFiltros ? "grid" : "hidden"}
+            grid-cols-1 sm:grid-cols-2 lg:grid-cols-12
+            gap-3
+          `}
       >
         {/* ================================== */}
         {/* PESQUISA */}

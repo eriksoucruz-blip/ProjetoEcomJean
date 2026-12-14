@@ -73,8 +73,14 @@ const Header = () => {
     >
       {/* LOGO */}
 
-      <Link to="/">
-        <img className="h-12 md:h-16 px-2" src={logo} alt="Logo Loja" />
+      <Link to="/" className="flex-none shrink-0">
+        <div className="w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16 flex items-center justify-center">
+          <img
+            src={logo}
+            alt="Logo HOM"
+            className="w-full h-full object-contain"
+          />
+        </div>
       </Link>
 
       {/* BOTÕES CONFORME O ACESSO */}
