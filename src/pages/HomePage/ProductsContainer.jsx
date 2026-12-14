@@ -5,7 +5,12 @@ import useInfiniteProducts from "../../hooks/useInfiniteProducts";
 import InfiniteScrollTrigger from "../../components/InfiniteScrollTrigger";
 
 const ProductsContainer = ({ searchParams }) => {
-  const filtro = searchParams.get("filterbay");
+  const filtros = {
+    genero: searchParams.get("filterbay"),
+    categoria: searchParams.get("category"),
+    pesquisa: searchParams.get("search") || "",
+    ordenacao: searchParams.get("order") || "recentes",
+  };
 
   const {
     produtos,
@@ -15,7 +20,7 @@ const ProductsContainer = ({ searchParams }) => {
     erro,
     carregarMais,
     tentarNovamente,
-  } = useInfiniteProducts(filtro);
+  } = useInfiniteProducts(filtros);
 
   if (carregamentoInicial) {
     return (
@@ -38,7 +43,10 @@ const ProductsContainer = ({ searchParams }) => {
       {/* MENSAGEM DE ERRO */}
 
       {erro && (
-        <div role="alert" className="flex flex-col items-center gap-2 mt-4 px-4">
+        <div
+          role="alert"
+          className="flex flex-col items-center gap-2 mt-4 px-4"
+        >
           <p className="text-center text-red-600 text-sm">
             {produtos.length > 0
               ? "Não foi possível atualizar o catálogo. Exibindo os últimos dados carregados."

@@ -243,25 +243,32 @@ export const cadastrarProduto = async (dados) => {
 // =====================================================
 // LISTAR PRODUTOS DA VITRINE
 // =====================================================
-
 export const listarProdutos = async (
   inicio = 0,
   quantidade = 15,
-  filtro = null,
+  filtros = {},
 ) => {
-  // Consulta a vitrine já agrupada e paginada
+  const {
+    genero = null,
+    categoria = null,
+    pesquisa = "",
+    ordenacao = "recentes",
+  } = filtros;
+
   const { data, error } = await supabase.rpc("listar_vitrine", {
     p_inicio: inicio,
     p_quantidade: quantidade,
-    p_filtro: filtro,
+    p_filtro: genero,
+    p_categoria: categoria,
+    p_pesquisa: pesquisa.trim(),
+    p_ordenacao: ordenacao,
   });
 
   if (error) {
-    console.error("Erro ao carregar vitrine:", error);
+    console.error("Erro ao carregar produtos:", error);
     throw error;
   }
 
-  // Converte caminhos do Storage em URLs públicas
   const obterUrl = (caminho) => {
     if (!caminho) return null;
 
@@ -276,17 +283,16 @@ export const listarProdutos = async (
 
     const imagensCompartilhadas = familia?.imagens_compartilhadas === true;
 
-    const exibicaoVitrine = familia?.exibicao_vitrine || "individual";
-
     const caminhoCapa = imagensCompartilhadas ? familia.image : produto.image;
 
     const caminhosGaleria = imagensCompartilhadas
       ? familia.images || []
       : produto.images || [];
 
+    const exibicaoVitrine = familia?.exibicao_vitrine || "individual";
+
     return {
       ...produto,
-
       familia,
 
       image: obterUrl(caminhoCapa),
@@ -363,7 +369,6 @@ export const buscarProdutoPorId = async (id) => {
 };
 
 // CONSULTAR VARIAÇÕES DE UMA FAMÍLIA
-
 export const buscarVariacoesFamilia = async (familiaId) => {
   if (!familiaId) return [];
 
