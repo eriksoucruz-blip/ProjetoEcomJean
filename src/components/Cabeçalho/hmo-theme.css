@@ -1,0 +1,778 @@
+/* Identidade visual HMO — cabeçalho, vitrine e telas internas. */
+:root {
+  --hmo-creme: #fcf4e8;
+  --hmo-tinta: #202e2a;
+  --hmo-grafite: #252629;
+  --hmo-card: #35363a;
+  --hmo-borda: #4a4b50;
+  --hmo-ouro: #d7b77a;
+  --hmo-texto: #f4f1eb;
+}
+
+.hmo-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(0, 4fr) minmax(80px, 1fr);
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 80px;
+  padding: 8px clamp(12px, 3vw, 40px);
+  background: var(--hmo-creme);
+  color: var(--hmo-tinta);
+  border-bottom: 1px solid #dfd2be;
+  box-shadow: 0 2px 5px rgb(0 0 0 / 12%);
+}
+.hmo-logo {
+  display: flex;
+  align-items: center;
+  justify-self: start;
+}
+.hmo-logo img {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+}
+.hmo-brand {
+  text-align: center;
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 600;
+  font-size: clamp(14px, 2.25vw, 30px);
+  line-height: 1.2;
+  letter-spacing: 0.025em;
+  overflow-wrap: normal;
+}
+.hmo-header-actions {
+  position: relative;
+  justify-self: end;
+}
+.hmo-login,
+.hmo-menu-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 9px 13px;
+  border: 1px solid #b5a78e;
+  border-radius: 8px;
+  color: var(--hmo-tinta);
+  background: transparent;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.hmo-login:hover,
+.hmo-menu-toggle:hover {
+  background: #eae0d1;
+}
+.hmo-menu-toggle > svg {
+  font-size: 20px;
+}
+.hmo-count {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  display: grid;
+  place-items: center;
+  background: var(--hmo-tinta);
+  color: white;
+  border: 1px solid var(--hmo-creme);
+  border-radius: 99px;
+  font-size: 11px;
+}
+.hmo-dropdown {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  width: min(290px, calc(100vw - 24px));
+  max-height: calc(100dvh - var(--altura-cabecalho, 80px) - 16px);
+  overflow-y: auto;
+  padding: 7px;
+  background: var(--hmo-creme);
+  color: var(--hmo-tinta);
+  border: 1px solid #d7cbb8;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 25%);
+}
+.hmo-account {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px;
+  border-bottom: 1px solid #ded2bf;
+  overflow-wrap: anywhere;
+}
+.hmo-account > span {
+  font-weight: 700;
+  font-size: 15px;
+}
+.hmo-account > small {
+  font-size: 12px;
+  color: #655e52;
+}
+.hmo-menu-section {
+  padding: 12px 12px 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #706351;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+.hmo-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+  padding: 11px 12px;
+  border-radius: 7px;
+  text-align: left;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--hmo-tinta);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.hmo-menu-item > svg {
+  width: 18px;
+  flex: none;
+}
+.hmo-menu-item:hover {
+  background: #eae0d1;
+}
+.hmo-menu-divider {
+  height: 1px;
+  margin: 6px 4px;
+  background: #ded2bf;
+}
+.hmo-item-count {
+  margin-left: auto;
+  font-weight: 700;
+}
+.hmo-logout {
+  color: #a13030;
+}
+.hmo-header :focus-visible {
+  outline: 2px solid #79613b;
+  outline-offset: 3px;
+}
+
+:root {
+  --hmo-secundario: #242528;
+  --hmo-hover: #45464a;
+  --hmo-ouro-hover: #e8ce9a;
+  --hmo-linha: #595a60;
+  --hmo-campo-borda: #62636a;
+  --hmo-secundario-borda: #68645d;
+  --hmo-elevado: #3b3c40;
+  --hmo-placeholder: #b6b7bb;
+  --hmo-texto-sec: #dedbd5;
+  --hmo-filtros: #303136;
+  --hmo-rotulo: #e0ded8;
+  --hmo-muted: #b8b9bc;
+  --hmo-selecao: #403a2e;
+  --hmo-selecao-hover: #504532;
+  --hmo-sucesso-bg: #203d30;
+  --hmo-sucesso: #86d8a8;
+  --hmo-erro-bg: #482c30;
+  --hmo-erro: #ff9c9c;
+  --hmo-aviso-bg: #443924;
+  --hmo-aviso: #edcb83;
+  --hmo-roxo-bg: #40334c;
+  --hmo-roxo: #d6b7f5;
+  --hmo-carrinho: #2d2e31;
+  --hmo-acento: #d7b77a;
+  --hmo-esquema: dark;
+}
+
+:root[data-hmo-tema="claro"] {
+  --hmo-secundario: #f4eee5;
+  --hmo-hover: #e9e1d4;
+  --hmo-ouro-hover: #e8ce9a;
+  --hmo-linha: #d7cbb9;
+  --hmo-campo-borda: #bdb5a8;
+  --hmo-grafite: #f5f3ef;
+  --hmo-card: #ffffff;
+  --hmo-borda: #d9d0c2;
+  --hmo-secundario-borda: #bdb09b;
+  --hmo-elevado: #f0eae1;
+  --hmo-placeholder: #6d6b65;
+  --hmo-texto-sec: #41433e;
+  --hmo-filtros: #fcf8f1;
+  --hmo-rotulo: #41433e;
+  --hmo-muted: #625f58;
+  --hmo-selecao: #f4e8d1;
+  --hmo-selecao-hover: #ecddbf;
+  --hmo-sucesso-bg: #e8f5ec;
+  --hmo-sucesso: #17653b;
+  --hmo-erro-bg: #fcebed;
+  --hmo-erro: #a12b35;
+  --hmo-aviso-bg: #fff3d8;
+  --hmo-aviso: #79521b;
+  --hmo-roxo-bg: #f1e8fa;
+  --hmo-roxo: #6d3995;
+  --hmo-carrinho: #faf7f1;
+  --hmo-texto: #202e2a;
+  --hmo-acento: #79561d;
+  --hmo-esquema: light;
+}
+
+/* Ajustes específicos da vitrine, preservados. */
+#root:has(.hmo-header[data-home="true"]) {
+  min-height: 100dvh;
+  background: var(--hmo-grafite);
+}
+#root:has(.hmo-header[data-home="true"]) .card-produto {
+  background: var(--hmo-card);
+  border-color: var(--hmo-borda);
+  color: var(--hmo-texto);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 18%);
+}
+#root:has(.hmo-header[data-home="true"]) .card-produto .text-green-700 {
+  color: var(--hmo-acento);
+}
+#root:has(.hmo-header[data-home="true"]) .card-produto .bg-blue-600 {
+  background: var(--hmo-ouro);
+  color: #29251d;
+}
+#root:has(.hmo-header[data-home="true"]) .card-produto .bg-blue-600:hover {
+  background: var(--hmo-ouro-hover);
+}
+#root:has(.hmo-header[data-home="true"]) .card-produto .bg-slate-900 {
+  background: var(--hmo-secundario);
+  border: 1px solid var(--hmo-secundario-borda);
+  color: var(--hmo-texto);
+}
+#root:has(.hmo-header[data-home="true"]) .card-produto .bg-slate-900:hover {
+  background: var(--hmo-hover);
+}
+#root:has(.hmo-header[data-home="true"]) section:has(> #filtros-avancados) {
+  top: var(--altura-cabecalho, 80px);
+  background: var(--hmo-filtros);
+  border-color: var(--hmo-borda);
+  color: var(--hmo-texto);
+}
+#root:has(.hmo-header[data-home="true"])
+  section:has(> #filtros-avancados)
+  button {
+  background: var(--hmo-elevado);
+  border: 1px solid var(--hmo-linha);
+  color: var(--hmo-texto);
+}
+#root:has(.hmo-header[data-home="true"])
+  section:has(> #filtros-avancados)
+  button:hover {
+  background: var(--hmo-borda);
+}
+#root:has(.hmo-header[data-home="true"])
+  section:has(> #filtros-avancados)
+  button[aria-pressed="true"],
+#root:has(.hmo-header[data-home="true"])
+  section:has(> #filtros-avancados)
+  button[aria-expanded="true"],
+#root:has(.hmo-header[data-home="true"])
+  section:has(> #filtros-avancados)
+  button.bg-blue-600 {
+  background: var(--hmo-ouro);
+  border-color: var(--hmo-ouro);
+  color: #29251d;
+}
+#root:has(.hmo-header[data-home="true"]) #filtros-avancados label {
+  color: var(--hmo-rotulo);
+}
+#root:has(.hmo-header[data-home="true"]) #filtros-avancados input,
+#root:has(.hmo-header[data-home="true"]) #filtros-avancados select {
+  background: var(--hmo-grafite);
+  border-color: var(--hmo-campo-borda);
+  color: var(--hmo-texto);
+  color-scheme: var(--hmo-esquema);
+}
+#root:has(.hmo-header[data-home="true"]) #filtros-avancados input::placeholder {
+  color: var(--hmo-placeholder);
+}
+@media (max-width: 640px) {
+  .hmo-header {
+    grid-template-columns: 70px minmax(0, 1fr) 70px;
+    gap: 5px;
+    min-height: 76px;
+    padding: 7px 10px;
+  }
+  .hmo-logo img {
+    width: 62px;
+    height: 62px;
+  }
+  .hmo-brand {
+    font-size: clamp(13px, 3.6vw, 19px);
+  }
+  .hmo-menu-label {
+    display: none;
+  }
+  .hmo-login,
+  .hmo-menu-toggle {
+    gap: 5px;
+    padding: 9px 8px;
+    font-size: 12px;
+  }
+}
+
+/* Tema global. Mantém os componentes existentes e suas classes utilitárias. */
+html,
+body,
+#root {
+  background: var(--hmo-grafite);
+  color: var(--hmo-texto);
+  min-height: 100dvh;
+}
+#root {
+  color-scheme: var(--hmo-esquema);
+}
+#root .hmo-header {
+  color-scheme: light;
+}
+#root .hmo-header .hmo-dropdown {
+  color-scheme: light;
+}
+
+/* Superfícies, painéis, cards, modais e campos. */
+#root :is(.bg-white, .bg-stone-100, .bg-gray-100, .bg-gray-200, .bg-gray-300) {
+  background-color: var(--hmo-card);
+}
+#root :is(.bg-slate-50, .bg-gray-50, .bg-stone-50) {
+  background-color: var(--hmo-grafite);
+}
+#root :is(.bg-slate-100, .bg-slate-200, .bg-slate-300) {
+  background-color: var(--hmo-elevado);
+}
+#root :is(.bg-slate-900, .bg-slate-950, .bg-black) {
+  background-color: var(--hmo-secundario);
+}
+#root .bg-slate-700 {
+  background-color: var(--hmo-hover);
+}
+#root
+  :is(
+    .border-gray-200,
+    .border-gray-300,
+    .border-gray-400,
+    .border-slate-200,
+    .border-slate-300,
+    .border-slate-400,
+    .border-stone-200,
+    .border-stone-300
+  ) {
+  border-color: var(--hmo-linha);
+}
+#root
+  :is(.divide-slate-200, .divide-slate-300, .divide-gray-200)
+  > :not([hidden])
+  ~ :not([hidden]) {
+  border-color: var(--hmo-linha);
+}
+
+/* Texto neutro: títulos, rótulos e informações secundárias. */
+#root
+  :is(
+    .text-black,
+    .text-slate-950,
+    .text-slate-900,
+    .text-slate-800,
+    .text-gray-900,
+    .text-gray-800,
+    .text-stone-900
+  ) {
+  color: var(--hmo-texto);
+}
+#root
+  :is(
+    .text-slate-700,
+    .text-slate-600,
+    .text-gray-700,
+    .text-gray-600,
+    .text-stone-700
+  ) {
+  color: var(--hmo-texto-sec);
+}
+#root :is(.text-slate-500, .text-slate-400, .text-gray-500, .text-gray-400) {
+  color: var(--hmo-muted);
+}
+#root
+  :is(
+    .text-blue-400,
+    .text-blue-500,
+    .text-blue-600,
+    .text-blue-700,
+    .text-blue-800,
+    .text-blue-900
+  ) {
+  color: var(--hmo-acento);
+}
+#root .hmo-price {
+  color: var(--hmo-acento);
+}
+
+/* Destaques e botões primários. */
+#root
+  :is(
+    .bg-blue-500,
+    .bg-blue-600,
+    .bg-blue-700,
+    .bg-amber-300,
+    .hmo-action-primary
+  ) {
+  background-color: var(--hmo-ouro);
+  color: #29251d;
+}
+#root
+  :is(
+    .hover\:bg-blue-700,
+    .hover\:bg-blue-800,
+    .hover\:bg-blue-600,
+    .hmo-action-primary
+  ):hover:not(:disabled) {
+  background-color: var(--hmo-acento);
+  color: #29251d;
+}
+#root :is(button, a):is(.bg-slate-950, .bg-slate-900, .hmo-action-secondary) {
+  background-color: var(--hmo-secundario);
+  color: var(--hmo-texto);
+  border: 1px solid var(--hmo-secundario-borda);
+}
+#root
+  :is(
+    .hover\:bg-slate-700,
+    .hover\:bg-slate-800,
+    .hover\:bg-slate-900,
+    .hmo-action-secondary
+  ):hover:not(:disabled) {
+  background-color: var(--hmo-hover);
+}
+#root
+  :is(
+    .hover\:bg-slate-100,
+    .hover\:bg-slate-200,
+    .hover\:bg-gray-100,
+    .hover\:bg-gray-200
+  ):hover:not(:disabled) {
+  background-color: var(--hmo-hover);
+}
+#root :is(.hover\:text-blue-700, .hover\:text-blue-800):hover {
+  color: var(--hmo-acento);
+}
+#root :is(.bg-blue-50, .bg-blue-100) {
+  background-color: var(--hmo-selecao);
+}
+#root .hover\:bg-blue-100:hover {
+  background-color: var(--hmo-selecao-hover);
+}
+#root
+  :is(
+    .border-blue-200,
+    .border-blue-300,
+    .border-blue-400,
+    .border-blue-500,
+    .border-blue-600,
+    .border-t-blue-600
+  ) {
+  border-color: var(--hmo-ouro);
+}
+#root .hover\:border-blue-400:hover,
+#root .focus\:border-blue-600:focus {
+  border-color: var(--hmo-ouro);
+}
+#root .focus\:ring-blue-500:focus {
+  --tw-ring-color: var(--hmo-ouro);
+}
+#root .border-t-blue-600 {
+  border-top-color: var(--hmo-ouro);
+}
+
+/* Estados funcionais continuam semânticos, com contraste no grafite. */
+#root :is(.bg-green-50, .bg-green-100) {
+  background-color: var(--hmo-sucesso-bg);
+}
+#root :is(.text-green-500, .text-green-600, .text-green-700, .text-green-800) {
+  color: var(--hmo-sucesso);
+}
+#root :is(.bg-red-50, .bg-red-100) {
+  background-color: var(--hmo-erro-bg);
+}
+#root
+  :is(
+    .text-red-400,
+    .text-red-500,
+    .text-red-600,
+    .text-red-700,
+    .text-red-800
+  ) {
+  color: var(--hmo-erro);
+}
+#root :is(.bg-amber-100, .bg-yellow-50, .bg-yellow-100, .bg-orange-100) {
+  background-color: var(--hmo-aviso-bg);
+}
+#root
+  :is(
+    .text-amber-600,
+    .text-amber-700,
+    .text-yellow-600,
+    .text-yellow-700,
+    .text-orange-600
+  ) {
+  color: var(--hmo-aviso);
+}
+#root .bg-purple-100 {
+  background-color: var(--hmo-roxo-bg);
+}
+#root :is(.text-purple-600, .text-purple-700) {
+  color: var(--hmo-roxo);
+}
+#root
+  :is(
+    .bg-green-600,
+    .bg-green-700,
+    .bg-red-500,
+    .bg-red-600,
+    .bg-red-700,
+    .bg-amber-600,
+    .bg-amber-700
+  ) {
+  color: #fff;
+}
+
+/* Entradas de dados em todas as telas. */
+#root
+  :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(
+        [type="color"]
+      ):not([type="file"]),
+    select,
+    textarea
+  ) {
+  background-color: var(--hmo-grafite);
+  color: var(--hmo-texto);
+  border-color: var(--hmo-campo-borda);
+  color-scheme: var(--hmo-esquema);
+}
+#root :is(input, textarea)::placeholder {
+  color: var(--hmo-placeholder);
+}
+#root :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--hmo-ouro);
+  outline-offset: 1px;
+}
+#root :is(input[type="checkbox"], input[type="radio"], input[type="range"]) {
+  accent-color: var(--hmo-ouro);
+}
+#root :is(button, a):focus-visible {
+  outline: 2px solid var(--hmo-ouro);
+  outline-offset: 3px;
+}
+#root .hmo-header :focus-visible {
+  outline-color: #79613b;
+}
+#root button:disabled {
+  cursor: not-allowed;
+}
+
+/* Financeiro: legibilidade dos eixos e tooltip do Recharts. */
+#root .recharts-cartesian-axis-tick-value {
+  fill: var(--hmo-texto-sec);
+}
+#root .recharts-cartesian-grid line {
+  stroke: var(--hmo-linha);
+}
+#root .recharts-default-tooltip {
+  background-color: var(--hmo-card) !important;
+  border-color: var(--hmo-campo-borda) !important;
+  color: var(--hmo-texto) !important;
+}
+#root .recharts-tooltip-label {
+  color: var(--hmo-texto);
+}
+#root .recharts-legend-item-text {
+  color: var(--hmo-texto) !important;
+}
+
+/* Overlay do carrinho, independente da rota. */
+#root #cart {
+  background-color: var(--hmo-carrinho);
+  color: var(--hmo-texto);
+}
+
+/* As regras específicas da vitrine têm precedência sobre o tema genérico. */
+#root:has(.hmo-header[data-home="true"]) .card-produto .hmo-price {
+  color: var(--hmo-acento);
+}
+#root:has(.hmo-header[data-home="true"]) .card-produto .hmo-action-primary {
+  background-color: var(--hmo-ouro);
+  color: #29251d;
+}
+#root:has(.hmo-header[data-home="true"]) .card-produto .hmo-action-secondary {
+  background-color: var(--hmo-secundario);
+  color: var(--hmo-texto);
+}
+
+#root:has(.hmo-header[data-home="true"])
+  .card-produto
+  .hmo-action-primary:hover:not(:disabled) {
+  background-color: var(--hmo-acento);
+}
+#root:has(.hmo-header[data-home="true"])
+  .card-produto
+  .hmo-action-secondary:hover:not(:disabled) {
+  background-color: var(--hmo-hover);
+}
+
+/* Alternância do tema: fica na mesma linha dos filtros. */
+#root:has(.hmo-header[data-home="true"])
+  section:has(> #filtros-avancados)
+  .hmo-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  min-width: 40px;
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 1px solid var(--hmo-linha);
+  border-radius: 9px;
+  background: var(--hmo-card);
+  color: var(--hmo-acento);
+  font-size: 16px;
+  cursor: pointer;
+}
+#root:has(.hmo-header[data-home="true"])
+  section:has(> #filtros-avancados)
+  .hmo-theme-toggle:hover {
+  background: var(--hmo-hover);
+}
+
+/* Carrinho lateral: painel, produtos, controles, subtotal e checkout. */
+#root #outside {
+  background: rgb(0 0 0 / 48%);
+}
+#root #cart {
+  background: var(--hmo-carrinho);
+  color: var(--hmo-texto);
+  border-color: var(--hmo-linha);
+  color-scheme: var(--hmo-esquema);
+}
+#root #cart article {
+  background: var(--hmo-card);
+  color: var(--hmo-texto);
+  border: 1px solid var(--hmo-linha);
+  border-radius: 10px;
+  padding: 8px;
+}
+#root
+  #cart
+  :is(.border, .border-t, .border-t-2, .border-b, .border-b-2, .border-l-2) {
+  border-color: var(--hmo-linha);
+}
+#root #cart :is(p, h1, h2, h3, h4, span, div, section).text-white {
+  color: inherit;
+}
+#root
+  #cart
+  :is(button, a).text-white:not(.bg-blue-600):not(.bg-blue-500):not(
+    .bg-blue-700
+  ):not(.bg-green-600):not(.bg-green-700):not(.bg-red-600):not(
+    .hmo-action-primary
+  ) {
+  color: var(--hmo-texto);
+}
+#root
+  #cart
+  article
+  button:is(.border, .border-gray-300, .border-slate-300):not(
+    .text-red-500
+  ):not(.text-red-600):not(.text-red-700):not(.bg-red-600) {
+  color: var(--hmo-texto);
+  border-color: var(--hmo-linha);
+}
+#root
+  #cart
+  article
+  :is(.hover\\:bg-gray-300, .hover\\:bg-slate-300):hover:not(:disabled) {
+  background: var(--hmo-hover);
+}
+#root #cart .hmo-price {
+  color: var(--hmo-acento);
+}
+#root #cart section.border-t-2 > p:last-child {
+  color: var(--hmo-acento);
+  font-weight: 700;
+}
+#root #cart :is(a, button):is(.bg-blue-600, .bg-blue-700, .hmo-action-primary) {
+  background: var(--hmo-ouro);
+  color: #29251d;
+}
+#root
+  #cart
+  :is(a, button):is(.bg-blue-600, .bg-blue-700, .hmo-action-primary):hover:not(
+    :disabled
+  ) {
+  background: var(--hmo-ouro-hover);
+}
+
+html[data-hmo-tema="claro"] {
+  color-scheme: light;
+}
+html[data-hmo-tema="escuro"] {
+  color-scheme: dark;
+}
+
+/* Barra de filtros compacta no celular: categorias, filtros e tema na mesma linha. */
+@media (max-width: 639px) {
+  #root section:has(> #filtros-avancados) {
+    padding-inline: 8px;
+  }
+
+  #root section:has(> #filtros-avancados) > div:first-child {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  #root
+    section:has(> #filtros-avancados)
+    > div:first-child
+    > button:not(.hmo-theme-toggle) {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 36px;
+    padding: 7px 4px;
+    gap: 4px;
+    font-size: clamp(10px, 2.9vw, 12px);
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  #root section:has(> #filtros-avancados) > div:first-child > button > svg {
+    flex-shrink: 0;
+  }
+
+  #root section:has(> #filtros-avancados) > div:first-child > button > span {
+    flex-shrink: 0;
+  }
+
+  #root:has(.hmo-header[data-home="true"])
+    section:has(> #filtros-avancados)
+    .hmo-theme-toggle {
+    flex: 0 0 36px;
+    width: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    margin-left: 0;
+    padding: 0;
+    font-size: 15px;
+  }
+}

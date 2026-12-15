@@ -1,210 +1,137 @@
-import { createContext, useState, useContext, useEffect, useRef } from "react";
-
+import { createContext, useState, useContext, useEffect, useRef, useCallback } from "react";
 import { useAuthContext } from "./AuthContext";
+import { operarCarrinho } from "../services/carrinhoService";
 
-// CONTEXTO
 const CartContext = createContext(null);
 
-// HOOK
 export const useCartContext = () => {
   const context = useContext(CartContext);
-
-  if (!context) {
-    throw new Error(
-      "useCartContext deve ser utilizado dentro de CartContextProvider",
-    );
-  }
-
+  if (!context) throw new Error("useCartContext deve ser utilizado dentro de CartContextProvider");
   return context;
 };
 
-// QUANTIDADE TOTAL DE ITENS
-export const getAmountOfItemsInCart = (cartItemsObj = {}) => {
-  return Object.values(cartItemsObj).reduce(
-    (total, quantidade) => total + Number(quantidade || 0),
-    0,
-  );
-};
+export const getAmountOfItemsInCart = (cartItemsObj = {}) =>
+  Object.values(cartItemsObj).reduce((total, quantidade) => total + Number(quantidade || 0), 0);
 
-// VALIDAR DADOS RECUPERADOS DO LOCALSTORAGE
-const validarCarrinho = (dados) => {
-  if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
-    return {};
-  }
+const estadoInicial = (usuarioId = null) => ({
+  usuarioId, itens: {}, pronto: false, pendentes: 0, erro: null,
+});
 
-  const carrinhoValido = {};
-
-  Object.entries(dados).forEach(([id, quantidade]) => {
-    const qtd = Number(quantidade);
-
-    if (
-      /^\d+$/.test(id) &&
-      Number(id) > 0 &&
-      Number.isSafeInteger(qtd) &&
-      qtd > 0
-    ) {
-      carrinhoValido[id] = qtd;
-    }
-  });
-
-  return carrinhoValido;
-};
-
-// PROVIDER
 const CartContextProvider = ({ children }) => {
   const { usuario, autenticado, loadingAuth } = useAuthContext();
+  const usuarioId = !loadingAuth && autenticado ? usuario?.id ?? null : null;
 
   const [isCartOpen, setIsCartOpen] = useState(false);
-  const [cartItems, setCartItems] = useState({});
-  const [carrinhoPronto, setCarrinhoPronto] = useState(false);
+  const [estado, setEstado] = useState(() => estadoInicial());
+  const sessaoRef = useRef(null);
 
-  // Identifica qual usuário possui o carrinho
-  const chaveCarrinho =
-    autenticado && usuario?.id ? `carrinho_${usuario.id}` : null;
+  // Cada sessao tem sua propria fila. Cliques rapidos sao executados em ordem.
+  const enfileirar = useCallback((sessao, acao, produtoId = null) => {
+    if (!sessao || sessaoRef.current !== sessao) return Promise.resolve(false);
 
-  // Controla a chave do carrinho atualmente carregado
-  const chaveCarregadaRef = useRef(null);
+    const atualizar = (fn) => {
+      if (sessaoRef.current !== sessao) return;
+      setEstado((anterior) => anterior.usuarioId === sessao.id ? fn(anterior) : anterior);
+    };
 
-  // RECUPERAR CARRINHO DO USUÁRIO
-  useEffect(() => {
-    if (loadingAuth) return;
+    atualizar((anterior) => ({ ...anterior, pendentes: anterior.pendentes + 1 }));
 
-    // Visitante ou usuário deslogado
-    if (!chaveCarrinho) {
-      chaveCarregadaRef.current = null;
+    const tarefa = sessao.fila.then(async () => {
+      if (sessaoRef.current !== sessao) return false;
 
-      setCartItems({});
-      setIsCartOpen(false);
-      setCarrinhoPronto(false);
+      try {
+        const itens = await operarCarrinho(sessao.id, acao, produtoId);
 
-      return;
-    }
+        if (sessaoRef.current !== sessao) return false;
 
-    // Evita recuperar novamente o mesmo carrinho
-    if (chaveCarregadaRef.current === chaveCarrinho) return;
-
-    setCarrinhoPronto(false);
-
-    try {
-      const dadosSalvos = localStorage.getItem(chaveCarrinho);
-
-      const carrinhoRecuperado = dadosSalvos
-        ? validarCarrinho(JSON.parse(dadosSalvos))
-        : {};
-
-      setCartItems(carrinhoRecuperado);
-    } catch (error) {
-      console.error("Erro ao recuperar carrinho:", error);
-      setCartItems({});
-    }
-
-    chaveCarregadaRef.current = chaveCarrinho;
-    setCarrinhoPronto(true);
-  }, [chaveCarrinho, loadingAuth]);
-
-  // SALVAR CARRINHO NO LOCALSTORAGE
-  useEffect(() => {
-    if (
-      !carrinhoPronto ||
-      !chaveCarrinho ||
-      chaveCarregadaRef.current !== chaveCarrinho
-    ) {
-      return;
-    }
-
-    try {
-      localStorage.setItem(chaveCarrinho, JSON.stringify(cartItems));
-    } catch (error) {
-      console.error("Erro ao salvar carrinho:", error);
-    }
-  }, [cartItems, chaveCarrinho, carrinhoPronto]);
-
-  // ABRIR OU FECHAR CARRINHO
-  const toggleSetIsCartOpen = () => {
-    setIsCartOpen((anterior) => !anterior);
-  };
-
-  // ADICIONAR PRODUTO
-  const addtocart = (productid) => {
-    if (!autenticado || !carrinhoPronto) return;
-
-    const id = String(productid);
-
-    if (!/^\d+$/.test(id) || Number(id) <= 0) {
-      console.error("ID de produto inválido:", productid);
-      return;
-    }
-
-    setCartItems((anterior) => ({
-      ...anterior,
-      [id]: (anterior[id] || 0) + 1,
-    }));
-  };
-
-  // DIMINUIR QUANTIDADE
-  const decreaseunit = (productid) => {
-    if (!autenticado || !carrinhoPronto) return;
-
-    const id = String(productid);
-
-    setCartItems((anterior) => {
-      const quantidade = anterior[id] || 0;
-
-      // Remove quando a quantidade chegar a zero
-      if (quantidade <= 1) {
-        const atualizado = { ...anterior };
-
-        delete atualizado[id];
-
-        return atualizado;
+        atualizar((anterior) => ({ ...anterior, itens, pronto: true, erro: null }));
+        return true;
+      } catch (error) {
+        console.error("Erro ao sincronizar carrinho:", error);
+        atualizar((anterior) => ({ ...anterior, erro: "Não foi possível sincronizar o carrinho. Confira os itens e tente novamente." }));
+        return false;
+      } finally {
+        atualizar((anterior) => ({ ...anterior, pendentes: Math.max(0, anterior.pendentes - 1) }));
       }
-
-      // Diminui uma unidade
-      return {
-        ...anterior,
-        [id]: quantidade - 1,
-      };
     });
+
+    sessao.fila = tarefa.catch(() => false);
+    return tarefa;
+  }, []);
+
+  // Recupera o carrinho no login, F5 ou troca de conta.
+  useEffect(() => {
+    setIsCartOpen(false);
+    setEstado(estadoInicial(usuarioId));
+
+    if (!usuarioId) {
+      sessaoRef.current = null;
+      return;
+    }
+
+    const sessao = { id: usuarioId, fila: Promise.resolve() };
+    sessaoRef.current = sessao;
+    enfileirar(sessao, "listar");
+
+    return () => {
+      if (sessaoRef.current === sessao) sessaoRef.current = null;
+    };
+  }, [usuarioId, enfileirar]);
+
+  const mesmoUsuario = !!usuarioId && estado.usuarioId === usuarioId;
+  const cartItems = mesmoUsuario ? estado.itens : {};
+  const carrinhoPronto = mesmoUsuario && estado.pronto;
+  const erroCarrinho = mesmoUsuario ? estado.erro : null;
+  const sincronizandoCarrinho = !!usuarioId && (!mesmoUsuario || estado.pendentes > 0);
+
+  const atualizarCarrinho = useCallback(() => {
+    const sessao = sessaoRef.current;
+    if (!usuarioId || sessao?.id !== usuarioId) return Promise.resolve(false);
+    return enfileirar(sessao, "listar");
+  }, [usuarioId, enfileirar]);
+
+  // Atualiza ao abrir o carrinho, sem polling.
+  useEffect(() => {
+    if (isCartOpen && usuarioId) atualizarCarrinho();
+  }, [isCartOpen, usuarioId, atualizarCarrinho]);
+
+  // Atualiza ao voltar para a aba; ignora eventos enquanto o documento estiver oculto.
+  useEffect(() => {
+    if (!usuarioId) return;
+
+    const aoVoltar = () => {
+      if (document.visibilityState === "visible") atualizarCarrinho();
+    };
+
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => document.removeEventListener("visibilitychange", aoVoltar);
+  }, [usuarioId, atualizarCarrinho]);
+
+  const toggleSetIsCartOpen = () => setIsCartOpen((anterior) => !anterior);
+
+  const executar = (acao, productid = null) => {
+    const sessao = sessaoRef.current;
+    if (!carrinhoPronto || !usuarioId || sessao?.id !== usuarioId) return Promise.resolve(false);
+
+    if (acao !== "limpar") {
+      const id = String(productid);
+      if (!/^[1-9]\d*$/.test(id)) return Promise.resolve(false);
+      return enfileirar(sessao, acao, id);
+    }
+
+    return enfileirar(sessao, acao);
   };
 
-  // REMOVER PRODUTO
-  const removeFromCart = (productid) => {
-    if (!autenticado || !carrinhoPronto) return;
-
-    const id = String(productid);
-
-    setCartItems((anterior) => {
-      const atualizado = { ...anterior };
-
-      delete atualizado[id];
-
-      return atualizado;
-    });
-  };
-
-  // LIMPAR CARRINHO
-  const clearCart = () => {
-    if (!autenticado || !carrinhoPronto) return;
-
-    setCartItems({});
-  };
+  const addtocart = (productid) => executar("adicionar", productid);
+  const decreaseunit = (productid) => executar("diminuir", productid);
+  const removeFromCart = (productid) => executar("remover", productid);
+  const clearCart = () => executar("limpar");
 
   return (
-    <CartContext.Provider
-      value={{
-        // Estados
-        isCartOpen,
-        cartItems,
-        carrinhoPronto,
-
-        // Funções
-        toggleSetIsCartOpen,
-        addtocart,
-        decreaseunit,
-        removeFromCart,
-        clearCart,
-      }}
-    >
+    <CartContext.Provider value={{
+      isCartOpen, cartItems, carrinhoPronto, sincronizandoCarrinho, erroCarrinho,
+      toggleSetIsCartOpen, addtocart, decreaseunit, removeFromCart, clearCart, atualizarCarrinho,
+    }}>
       {children}
     </CartContext.Provider>
   );

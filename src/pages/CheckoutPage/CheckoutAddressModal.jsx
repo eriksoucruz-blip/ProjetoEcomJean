@@ -57,7 +57,7 @@ const CheckoutAddressModal = ({
     const focoAnterior = document.activeElement;
 
     document.body.style.overflow = "hidden";
-    botaoCancelarRef.current?.focus();
+    botaoCancelarRef.current?.focus({ preventScroll: true });
 
     const controlarTeclado = (e) => {
       if (e.key === "Escape") {
@@ -92,7 +92,7 @@ const CheckoutAddressModal = ({
     return () => {
       document.body.style.overflow = overflowAnterior;
       document.removeEventListener("keydown", controlarTeclado);
-      focoAnterior?.focus?.();
+      focoAnterior?.focus?.({ preventScroll: true });
     };
   }, [onCancelar]);
 

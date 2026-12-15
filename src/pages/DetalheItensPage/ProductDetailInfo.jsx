@@ -1,22 +1,38 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCartPlus, faCreditCard } from "@fortawesome/free-solid-svg-icons";
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
+import { consultarFretePorCep, limparCep } from "../../services/freteService";
 import { useCartContext } from "../../contexts/CartContext";
 import { useLoading } from "../../contexts/LoadingContext";
 import { useAuthContext } from "../../contexts/AuthContext";
-import { useNavigate } from "react-router-dom";
+import AdminProductActions from "../../components/AdminProductActions";
+import { useNavigate, useLocation } from "react-router-dom";
 import ProductActions from "./ProductActions";
 import ProductImageCarousel from "./ProductImageCarousel";
 import ProductVariantSelector from "./ProductVariantSelector";
 
 const ProductDetailInfo = ({ product }) => {
-  const { addtocart } = useCartContext();
-  const { autenticado } = useAuthContext();
+  const { addtocart, carrinhoPronto, sincronizandoCarrinho } = useCartContext();
+  const { autenticado, usuario, loadingAuth } = useAuthContext();
+  const location = useLocation();
+  const isAdmin = autenticado && (usuario?.isAdmin === true || (usuario?.isFuncionario === true && usuario?.permissoes?.includes("ADMIN")));
+  const aguardandoCarrinho = loadingAuth || (autenticado && (carrinhoPronto === false || sincronizandoCarrinho));
 
   const { showLoading, hideLoading } = useLoading();
 
   const [cep, setCep] = useState("");
   const [resultadoFrete, setResultadoFrete] = useState(null);
+  const [consultandoFrete, setConsultandoFrete] = useState(false);
+  const consultaRef = useRef(null);
+
+  useEffect(() => () => {
+    if (consultaRef.current) {
+      const controller = consultaRef.current;
+      consultaRef.current = null;
+      controller.abort();
+      hideLoading();
+    }
+  }, [hideLoading]);
 
   const precoFormatado = product.price.toLocaleString("pt-BR", {
     style: "currency",
@@ -25,86 +41,50 @@ const ProductDetailInfo = ({ product }) => {
 
   const navigate = useNavigate();
 
-  const comprarAgora = () => {
-    if (product.stock <= 0 || !product.active) return;
+  const verificarLogin = () => {
+    if (autenticado) return true;
+    navigate("/logon", { state: { from: location } });
+    return false;
+  };
 
-    addtocart(product.id);
-    navigate("/checkout");
+  const comprarAgora = async () => {
+    if (product.stock <= 0 || !product.active || aguardandoCarrinho || isAdmin || !verificarLogin()) return;
+    if (await addtocart(product.id)) navigate("/checkout");
   };
 
   const consultarFrete = async () => {
-    const cepLimpo = cep.replace(/\D/g, "");
-
+    if (consultandoFrete) return;
+    const cepLimpo = limparCep(cep);
     if (cepLimpo.length !== 8) {
-      setResultadoFrete({
-        tipo: "erro",
-        mensagem: "CEP inválido",
-      });
+      setResultadoFrete({ tipo: "erro", mensagem: "CEP inválido." });
       return;
     }
 
-    // Ativa o carregamento global
-    showLoading("Consultando disponibilidade de entrega...");
-
+    const controller = new AbortController();
+    consultaRef.current = controller;
+    setConsultandoFrete(true);
     setResultadoFrete(null);
+    showLoading("Consultando disponibilidade de entrega...");
+    const timeout = setTimeout(() => controller.abort(), 12000);
 
     try {
-      const response = await fetch(
-        `https://viacep.com.br/ws/${cepLimpo}/json/`,
-      );
-
-      if (!response.ok) {
-        throw new Error("Falha na consulta do CEP");
-      }
-
-      const endereco = await response.json();
-
-      if (endereco.erro) {
-        setResultadoFrete({
-          tipo: "erro",
-          mensagem: "CEP não encontrado",
-        });
-        return;
-      }
-
-      const cidade = endereco.localidade?.toUpperCase();
-      const uf = endereco.uf?.toUpperCase();
-
-      const freteGratis =
-        uf === "RJ" && (cidade === "VOLTA REDONDA" || cidade === "BARRA MANSA");
-
-      if (freteGratis) {
-        setResultadoFrete({
-          tipo: "gratis",
-          mensagem: "Frete grátis para sua região 🚚",
-        });
-      } else {
-        setResultadoFrete({
-          tipo: "vendedor",
-          mensagem:
-            "Consulte um vendedor para verificar disponibilidade de entrega.",
-        });
-      }
-    } catch (error) {
-      console.error("Erro ao consultar CEP:", error);
-
-      setResultadoFrete({
-        tipo: "erro",
-        mensagem: "Erro ao consultar CEP. Tente novamente.",
-      });
+      const resultado = await consultarFretePorCep(cepLimpo, { signal: controller.signal });
+      if (consultaRef.current === controller) setResultadoFrete(resultado);
+    } catch {
+      if (consultaRef.current === controller) setResultadoFrete({ tipo: "erro", mensagem: "Consulta interrompida. Tente novamente." });
     } finally {
-      // Desativa o carregamento, mesmo em caso de erro
-      hideLoading();
+      clearTimeout(timeout);
+      if (consultaRef.current === controller) {
+        consultaRef.current = null;
+        setConsultandoFrete(false);
+        hideLoading();
+      }
     }
   };
 
-  const adicionarCarrinho = () => {
-    if (!autenticado) {
-      navigate("/logon");
-      return;
-    }
-
-    addtocart(product.id);
+  const adicionarCarrinho = async () => {
+    if (product.stock <= 0 || !product.active || aguardandoCarrinho || isAdmin || !verificarLogin()) return;
+    await addtocart(product.id);
   };
 
   return (
@@ -129,7 +109,7 @@ const ProductDetailInfo = ({ product }) => {
 
         <p className="text-sm text-slate-500">Código: {product.sku}</p>
 
-        <p className="text-3xl font-bold text-green-700">{precoFormatado}</p>
+        <p className="text-3xl font-bold hmo-price">{precoFormatado}</p>
 
         <p className="text-green-600">{product.stock} unidades em estoque</p>
 
@@ -146,13 +126,16 @@ const ProductDetailInfo = ({ product }) => {
               id="cep"
               type="text"
               placeholder="00000-000"
-              onChange={(e) => setCep(e.target.value)}
+              value={cep}
+              disabled={consultandoFrete}
+              onChange={(e) => { setCep(e.target.value); setResultadoFrete(null); }}
               className="flex-1 border border-slate-300 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500 w-auto"
             />
 
             <button
               type="button"
               onClick={consultarFrete}
+              disabled={consultandoFrete}
               className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg cursor-pointer w-auto transition duration-300 disabled:opacity-50 disabled:cursor-not-allowed w-auto"
             >
               Consultar
@@ -172,10 +155,14 @@ const ProductDetailInfo = ({ product }) => {
             </div>
           )}
         </div>
+        {loadingAuth ? null : isAdmin ? (
+          <AdminProductActions product={product} />
+        ) : (
+          <>
         <button
           type="button"
           onClick={comprarAgora}
-          disabled={product.stock <= 0 || !product.active}
+          disabled={product.stock <= 0 || !product.active || aguardandoCarrinho}
           className="bg-blue-600 hover:bg-blue-700
           text-white rounded-lg p-3 flex items-center
           justify-center gap-2 transition duration-300
@@ -188,12 +175,15 @@ const ProductDetailInfo = ({ product }) => {
         <button
           type="button"
           className="bg-slate-950 hover:bg-slate-700 text-white rounded-lg p-3 flex items-center justify-center gap-2 transition duration-300 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          disabled={product.stock <= 0 || !product.active}
+          disabled={product.stock <= 0 || !product.active || aguardandoCarrinho}
           onClick={() => adicionarCarrinho()}
         >
           <FontAwesomeIcon icon={faCartPlus} />
           Adicionar ao carrinho
         </button>
+
+          </>
+        )}
 
         <ProductActions product={product} precoFormatado={precoFormatado} />
       </div>

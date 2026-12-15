@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
+import ThemeToggle from "../../components/Cabeçalho/ThemeToggle";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
@@ -143,7 +144,7 @@ const ProductFilters = () => {
   return (
     <section
       className="
-              sticky top-20 z-40
+              sticky top-[var(--altura-cabecalho,80px)] z-40
               bg-stone-100
               rounded-xl shadow-md
               border border-slate-200
@@ -155,7 +156,9 @@ const ProductFilters = () => {
       {/* CATEGORIAS */}
       {/* ====================================== */}
 
-      <div className="flex flex-wrap items-center gap-2 mb-3 sm:mb-5">
+      <div
+        className={`flex flex-wrap items-center gap-2 ${mostrarFiltros ? "mb-3 sm:mb-5" : ""}`}
+      >
         {categorias.map((item) => {
           const selecionado = categoria === item.valor;
 
@@ -216,6 +219,8 @@ const ProductFilters = () => {
             className="text-[10px]"
           />
         </button>
+
+        <ThemeToggle />
       </div>
 
       {/* ====================================== */}

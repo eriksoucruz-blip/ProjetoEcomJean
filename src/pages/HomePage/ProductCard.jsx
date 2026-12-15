@@ -3,7 +3,8 @@ import { faCartPlus, faCreditCard } from "@fortawesome/free-solid-svg-icons";
 
 import { useCartContext } from "../../contexts/CartContext";
 import { useAuthContext } from "../../contexts/AuthContext";
-import { Link, useNavigate } from "react-router-dom";
+import AdminProductActions from "../../components/AdminProductActions";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 
 const ProductCard = ({
   id,
@@ -15,11 +16,14 @@ const ProductCard = ({
   price,
   stock,
   active,
+  sku,
   produtoAgrupado = false,
 }) => {
-  const { addtocart } = useCartContext();
+  const { addtocart, carrinhoPronto, sincronizandoCarrinho } = useCartContext();
   const navigate = useNavigate();
-  const { autenticado } = useAuthContext();
+  const { autenticado, usuario, loadingAuth } = useAuthContext();
+  const location = useLocation();
+  const isAdmin = autenticado && (usuario?.isAdmin === true || (usuario?.isFuncionario === true && usuario?.permissoes?.includes("ADMIN")));
 
   const produtoIndisponivel = stock <= 0 || !active;
 
@@ -29,48 +33,21 @@ const ProductCard = ({
     currency: "BRL",
   });
 
-  // Comprar agora
-  const comprarAgora = () => {
-    if (produtoIndisponivel) return;
-
-    addtocart(id);
-    navigate("/checkout");
-  };
-
-  const verificarLogin = async () => {
+  const aguardandoCarrinho = loadingAuth || (autenticado && (carrinhoPronto === false || sincronizandoCarrinho));
+  const verificarLogin = () => {
     if (autenticado) return true;
-
-    const confirmado = await confirm({
-      tipo: "info",
-      titulo: "Acesse sua conta",
-      mensagem:
-        "Para adicionar produtos ao carrinho, é necessário entrar na sua conta. Deseja fazer login?",
-      textoConfirmar: "Fazer login",
-      textoCancelar: "Agora não",
-    });
-
-    if (confirmado) {
-      navigate("/logon", {
-        state: {
-          from: {
-            pathname: window.location.pathname,
-            search: window.location.search,
-          },
-        },
-      });
-    }
-
+    navigate("/logon", { state: { from: location } });
     return false;
   };
 
-  // Adicionar ao carrinho
-  const adicionarCarrinho = () => {
-    if (!autenticado) {
-      navigate("/logon");
-      return;
-    }
+  const comprarAgora = async () => {
+    if (produtoIndisponivel || aguardandoCarrinho || isAdmin || !verificarLogin()) return;
+    if (await addtocart(id)) navigate("/checkout");
+  };
 
-    addtocart(id);
+  const adicionarCarrinho = async () => {
+    if (produtoIndisponivel || aguardandoCarrinho || isAdmin || !verificarLogin()) return;
+    await addtocart(id);
   };
 
   return (
@@ -92,10 +69,10 @@ const ProductCard = ({
         border-gray-300"
     >
       {/* Imagem do produto */}
-      <Link to={`/ProdutoSelect/${id}`}>
+      <Link to={`/ProdutoSelect/${id}`} className="block w-full">
         <img
           src={image}
-          className="group-hover:scale-110 rounded-lg
+          className="w-full aspect-[4/3] object-contain group-hover:scale-110 rounded-lg
           mb-4 my-3 transition duration-300
           cursor-pointer"
           alt={name}
@@ -109,7 +86,7 @@ const ProductCard = ({
 
       <p>{gender || (feminine ? "Feminino" : "Masculino")}</p>
 
-      <p className="text-green-700 font-bold text-lg">{precoFormatado}</p>
+      <p className="hmo-price font-bold text-lg">{precoFormatado}</p>
 
       {/* BOTÕES DE COMPRA */}
 
@@ -126,13 +103,15 @@ const ProductCard = ({
           >
             Ver opções disponíveis
           </Link>
+        ) : loadingAuth ? null : isAdmin ? (
+          <AdminProductActions product={{ id, name, sku }} compact />
         ) : (
           // PRODUTO INDIVIDUAL
 
           <>
             <button
               type="button"
-              disabled={produtoIndisponivel}
+              disabled={produtoIndisponivel || aguardandoCarrinho}
               onClick={comprarAgora}
               className="bg-blue-600 hover:bg-blue-700
               rounded-md text-white transition duration-300
@@ -146,7 +125,7 @@ const ProductCard = ({
 
             <button
               type="button"
-              disabled={produtoIndisponivel}
+              disabled={produtoIndisponivel || aguardandoCarrinho}
               onClick={adicionarCarrinho}
               className="bg-slate-900 hover:bg-slate-700
               rounded-md text-white transition duration-300

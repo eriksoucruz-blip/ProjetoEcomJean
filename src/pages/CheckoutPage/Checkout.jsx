@@ -1,4 +1,7 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
+import { criarPedido } from "../../services/pedidosService";
+import { consultarFretePorCep, limparCep, normalizarLocalidade } from "../../services/freteService";
 
 import CheckoutBuyer from "./CheckoutBuyer";
 import CheckoutAddress from "./CheckoutAddress";
@@ -42,6 +45,16 @@ const formatarPreco = (valor) =>
     currency: "BRL",
   });
 
+// UUID também funciona em acesso local por IP (HTTP).
+const gerarRequisicaoId = () => {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+};
+
 // ==========================================
 // COMPONENTE
 // ==========================================
@@ -49,7 +62,7 @@ const formatarPreco = (valor) =>
 const Checkout = () => {
   // CONTEXTOS
 
-  const { cartItems, carrinhoPronto, addtocart, decreaseunit, removeFromCart } =
+  const { cartItems, carrinhoPronto, sincronizandoCarrinho, erroCarrinho, atualizarCarrinho, addtocart, decreaseunit, removeFromCart } =
     useCartContext();
 
   const { usuario, loadingAuth } = useAuthContext();
@@ -77,10 +90,19 @@ const Checkout = () => {
   const [pagamento, setPagamento] = useState("pix");
 
   const [alterarEndereco, setAlterarEndereco] = useState(false);
-  const [pedidoFinalizado, setPedidoFinalizado] = useState(false);
+  const navigate = useNavigate();
+  const [pedidoFinalizado, setPedidoFinalizado] = useState(null);
+  const [enviandoPedido, setEnviandoPedido] = useState(false);
+  const [erroPedido, setErroPedido] = useState(null);
+  const enviandoRef = useRef(false);
+  const tentativaRef = useRef(null);
+  const usuarioAtualRef = useRef(usuario?.id);
+  usuarioAtualRef.current = usuario?.id;
 
   const [endereco, setEndereco] = useState(enderecoInicial);
   const [enderecoTemporario, setEnderecoTemporario] = useState(enderecoInicial);
+  const [consultaFrete, setConsultaFrete] = useState(null);
+  const [tentativaFrete, setTentativaFrete] = useState(0);
 
   // ==========================================
   // IDENTIFICAR PRODUTOS
@@ -185,8 +207,6 @@ const Checkout = () => {
     0,
   );
 
-  const frete = 0;
-  const total = subtotal + frete;
 
   const quantidadeTotal = produtos.reduce(
     (total, produto) => total + produto.quantidade,
@@ -202,6 +222,51 @@ const Checkout = () => {
       (campo) => String(endereco?.[campo] ?? "").trim().length > 0,
     ) && String(endereco?.cep ?? "").replace(/\D/g, "").length === 8;
 
+  // CONSULTA AUTOMÁTICA DE FRETE — vinculada ao endereço vigente.
+  const cepEntrega = limparCep(endereco.cep);
+  const cidadeEntrega = normalizarLocalidade(endereco.cidade);
+  const ufEntrega = normalizarLocalidade(endereco.estado);
+  const chaveFrete = enderecoValido ? `${cepEntrega}|${cidadeEntrega}|${ufEntrega}|${tentativaFrete}` : null;
+
+  useEffect(() => {
+    if (!chaveFrete || loadingAuth) return;
+
+    const controller = new AbortController();
+    let ativo = true;
+    const timeout = setTimeout(() => controller.abort(), 12000);
+
+    const verificarFrete = async () => {
+      try {
+        let resultado = await consultarFretePorCep(cepEntrega, { signal: controller.signal });
+        if (resultado.tipo !== "erro" &&
+          (normalizarLocalidade(resultado.cidade) !== cidadeEntrega || normalizarLocalidade(resultado.uf) !== ufEntrega)) {
+          resultado = { tipo: "erro", mensagem: "A cidade ou UF do endereço não corresponde ao CEP. Corrija o endereço." };
+        }
+        if (ativo) setConsultaFrete({ chave: chaveFrete, ...resultado });
+      } catch {
+        if (ativo) setConsultaFrete({ chave: chaveFrete, tipo: "erro", mensagem: "Não foi possível consultar o frete. Tente novamente." });
+      } finally {
+        clearTimeout(timeout);
+      }
+    };
+
+    verificarFrete();
+
+    return () => {
+      ativo = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [chaveFrete, cepEntrega, cidadeEntrega, ufEntrega, loadingAuth]);
+
+  const resultadoFrete = !chaveFrete ? { tipo: "pendente", mensagem: "Informe o endereço de entrega." }
+    : consultaFrete?.chave === chaveFrete ? consultaFrete
+    : { tipo: "consultando", mensagem: "Consultando disponibilidade de entrega..." };
+
+  const freteGratis = resultadoFrete.tipo === "gratis";
+  const frete = freteGratis ? 0 : null;
+  const total = freteGratis ? subtotal : null;
+
   const estoqueValido = produtos.every(
     (produto) =>
       produto.active === true &&
@@ -212,23 +277,29 @@ const Checkout = () => {
   const quantidadeIds = Object.keys(cartItems).length;
 
   const produtosCompletos =
-    quantidadeIds > 0 && produtosBanco.length === quantidadeIds;
+    quantidadeIds > 0 && produtos.length === quantidadeIds && Object.keys(cartItems).every((id) => produtos.some((produto) => String(produto.id) === id));
 
   const aguardandoDados = loadingAuth || !carrinhoPronto || carregandoProdutos;
 
-  const podeFinalizar =
-    !aguardandoDados &&
+  const pedidoValido =
+    !aguardandoDados && !sincronizandoCarrinho && !erroCarrinho && !enviandoPedido &&
     !erroProdutos &&
     produtosCompletos &&
     produtos.length > 0 &&
     enderecoValido &&
     estoqueValido;
 
+  const podeFinalizar = pedidoValido && freteGratis;
+  const podeSolicitarCotacao = pedidoValido && resultadoFrete.tipo === "vendedor";
+
+  const tentarFreteNovamente = () => setTentativaFrete((anterior) => anterior + 1);
+  const cancelarEndereco = useCallback(() => setAlterarEndereco(false), []);
   // ==========================================
   // ENDEREÇO
   // ==========================================
 
   const abrirEndereco = () => {
+    if (enviandoRef.current) return;
     setEnderecoTemporario({ ...endereco });
     setAlterarEndereco(true);
   };
@@ -257,18 +328,65 @@ const Checkout = () => {
   };
 
   // ==========================================
-  // FINALIZAÇÃO SIMULADA
+  // REGISTRAR PEDIDO NO SUPABASE
   // ==========================================
 
-  const finalizarPedido = () => {
-    if (!podeFinalizar) return;
-
-    setPedidoFinalizado(true);
+  const enviarPedido = async (tipoFrete) => {
+    if (enviandoRef.current || !(tipoFrete === "gratis" ? podeFinalizar : podeSolicitarCotacao)) return;
+    enviandoRef.current = true;
+    setEnviandoPedido(true);
+    setErroPedido(null);
+    const usuarioId = usuario?.id;
+    try {
+      const enderecoPedido = Object.fromEntries(Object.entries(enderecoInicial).map(([campo]) => [campo, String(endereco[campo] ?? "").trim()]));
+      const dados = { endereco: enderecoPedido, pagamento, carrinho: cartItems, subtotal: Number(subtotal.toFixed(2)), tipoFrete };
+      const assinatura = JSON.stringify([usuarioId, dados]);
+      if (tentativaRef.current?.assinatura !== assinatura) {
+        tentativaRef.current = { assinatura, id: gerarRequisicaoId() };
+      }
+      const pedido = await criarPedido({ ...dados, requisicaoId: tentativaRef.current.id });
+      if (usuarioAtualRef.current !== usuarioId) return;
+      setPedidoFinalizado(pedido);
+      tentativaRef.current = null;
+      // O servidor já removeu os itens na mesma transação. Apenas recarrega o contexto.
+      await atualizarCarrinho();
+    } catch (error) {
+      console.error("Erro ao registrar pedido:", error.message);
+      if (usuarioAtualRef.current === usuarioId) setErroPedido(error.message || "Não foi possível criar o pedido. Confira Minhas compras antes de tentar novamente.");
+    } finally {
+      enviandoRef.current = false;
+      setEnviandoPedido(false);
+    }
   };
+  const finalizarPedido = () => enviarPedido("gratis");
+  const solicitarCotacao = () => enviarPedido("cotacao");
 
   // ==========================================
   // CARREGAMENTO
   // ==========================================
+
+  if (pedidoFinalizado && pedidoFinalizado.usuario_id === usuario?.id) {
+    const cotacao = pedidoFinalizado.status === "aguardando_cotacao";
+    return (
+      <main className="flex-1 bg-slate-100 flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl shadow-lg p-8 text-center max-w-md w-full space-y-4">
+          <FontAwesomeIcon icon={faCheckCircle} className="text-green-600 text-6xl" />
+          <h1 className="text-2xl font-bold text-slate-950">{cotacao ? "Cotação solicitada!" : "Pedido registrado!"}</h1>
+          <p>Pedido #{pedidoFinalizado.id}</p>
+          <p>{cotacao ? "O vendedor informará o valor do frete e a previsão de entrega. Acompanhe em Minhas compras." : "Seu pedido está aguardando pagamento. A integração de pagamento ainda está em desenvolvimento."}</p>
+          <p className="font-bold text-green-700">{formatarPreco(pedidoFinalizado.total ?? pedidoFinalizado.subtotal)}{cotacao ? " (sem frete)" : ""}</p>
+          <button type="button" onClick={() => navigate("/history", {replace:true})} className="bg-blue-600 text-white rounded-lg px-5 py-3 w-full">Minhas compras</button>
+        </div>
+      </main>
+    );
+  }
+
+  if (erroCarrinho) {
+    return <main className="flex-1 p-4 flex flex-col items-center justify-center gap-3">
+      <p role="alert" className="text-red-600">{erroCarrinho}</p>
+      <button type="button" disabled={sincronizandoCarrinho} onClick={atualizarCarrinho} className="bg-blue-600 text-white px-4 py-2 rounded-lg">Tentar novamente</button>
+    </main>;
+  }
 
   if (aguardandoDados) {
     return <main className="flex-1 min-h-0 bg-slate-100" />;
@@ -293,44 +411,6 @@ const Checkout = () => {
   // ==========================================
   // PEDIDO FINALIZADO
   // ==========================================
-
-  if (pedidoFinalizado) {
-    return (
-      <main className="flex-1 bg-slate-100 flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-lg p-8 text-center max-w-md w-full">
-          <FontAwesomeIcon
-            icon={faCheckCircle}
-            className="text-green-600 text-6xl mb-5"
-          />
-
-          <h1 className="text-2xl font-bold text-slate-950">
-            Pedido realizado!
-          </h1>
-
-          <p className="text-slate-500 mt-3 text-sm">
-            Obrigado pela preferência,{" "}
-            {usuario?.nome?.split(" ")[0] || "Cliente"}!
-          </p>
-
-          <div className="bg-slate-100 rounded-lg p-4 my-5">
-            <p className="text-sm text-slate-500">Valor do pedido</p>
-
-            <p className="text-2xl font-bold text-green-700">
-              {formatarPreco(total)}
-            </p>
-
-            <p className="text-sm uppercase mt-2">
-              Pagamento: {pagamento === "cartao" ? "Cartão" : "PIX"}
-            </p>
-          </div>
-
-          <p className="text-xs text-slate-500">
-            Pedido simulado. Nenhum pagamento foi realizado.
-          </p>
-        </div>
-      </main>
-    );
-  }
 
   // ==========================================
   // CARRINHO VAZIO
@@ -416,6 +496,7 @@ const Checkout = () => {
                   <button
                     key={item.id}
                     type="button"
+                    disabled={enviandoPedido}
                     onClick={() => setPagamento(item.id)}
                     aria-pressed={pagamento === item.id}
                     className={`border rounded-lg px-4 py-3 flex items-center justify-center gap-3 text-sm font-medium cursor-pointer transition duration-300 ${
@@ -432,7 +513,7 @@ const Checkout = () => {
               </div>
 
               <p className="text-xs text-slate-500 mt-3">
-                Pagamento demonstrativo.
+                Pagamento será disponibilizado após a integração com o Mercado Pago.
               </p>
             </section>
           </div>
@@ -454,23 +535,32 @@ const Checkout = () => {
 
             <CheckoutProducts
               produtos={produtos}
-              onAdicionar={addtocart}
-              onDiminuir={decreaseunit}
-              onRemover={removeFromCart}
+              onAdicionar={(id) => !enviandoRef.current && addtocart(id)}
+              onDiminuir={(id) => !enviandoRef.current && decreaseunit(id)}
+              onRemover={(id) => !enviandoRef.current && removeFromCart(id)}
             />
 
             {/* SUBTOTAL E FRETE */}
 
-            <CheckoutSummary modo="valores" subtotal={subtotal} frete={frete} />
+            <CheckoutSummary modo="valores" subtotal={subtotal} frete={frete}
+              resultadoFrete={resultadoFrete} onTentarFrete={tentarFreteNovamente} />
           </div>
         </div>
       </div>
+
+      {erroPedido && <div role="alert" className="px-4 py-2 text-sm text-red-600">{erroPedido} <button type="button" className="underline" onClick={() => navigate("/history")}>Conferir Minhas compras</button></div>}
+      {enviandoPedido && <p role="status" className="px-4 py-2 text-sm">Registrando pedido...</p>}
 
       {/* RODAPÉ FIXO */}
 
       <CheckoutSummary
         modo="rodape"
         total={total}
+        subtotal={subtotal}
+        resultadoFrete={resultadoFrete}
+        podeSolicitarCotacao={podeSolicitarCotacao}
+        onSolicitarCotacao={solicitarCotacao}
+        produtosCompletos={produtosCompletos}
         enderecoValido={enderecoValido}
         estoqueValido={estoqueValido}
         podeFinalizar={podeFinalizar}
@@ -486,7 +576,7 @@ const Checkout = () => {
           onAtualizarEndereco={atualizarEndereco}
           onSelecionarEnderecoPrincipal={selecionarEnderecoPrincipal}
           onSalvar={salvarEndereco}
-          onCancelar={() => setAlterarEndereco(false)}
+          onCancelar={cancelarEndereco}
         />
       )}
     </main>

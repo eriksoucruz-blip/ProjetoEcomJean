@@ -11,7 +11,7 @@ export default defineConfig({
 
       manifest: {
         id: "/",
-        name: "HOM | Relógios e Semijoias",
+        name: "HMO - Importados e Acessórios",
         short_name: "HOM",
 
         description: "Loja de relógios e semijoias",
@@ -21,7 +21,7 @@ export default defineConfig({
 
         display: "standalone",
 
-        background_color: "#ffffff",
+        background_color: "#303136",
         theme_color: "#020617",
 
         lang: "pt-BR",

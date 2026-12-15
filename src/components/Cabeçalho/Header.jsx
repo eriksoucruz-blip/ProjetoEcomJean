@@ -1,91 +1,180 @@
-import logo from "../../assets/logo/logo.png";
-
-import UserButtons from "./UserButton";
-import UserLogonButton from "./UserLogonButton";
-import UserButtonAdm from "./UserButtonAdm";
-
-import { useLocation, Link } from "react-router-dom";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faBars, faXmark, faUser, faBagShopping, faReceipt, faFileCirclePlus, faLayerGroup, faHandshake, faMoneyBillTrendUp, faRightFromBracket } from "@fortawesome/free-solid-svg-icons";
+import logo from "../../assets/logo/logo-Sem.png";
 import { useAuthContext } from "../../contexts/AuthContext";
+import { useCartContext, getAmountOfItemsInCart } from "../../contexts/CartContext";
+import { useAlert } from "../../contexts/AlertContext";
+import "./hmo-theme.css";
 
 const Header = () => {
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { pathname } = location;
+  const { usuario, autenticado, loadingAuth, logout } = useAuthContext();
+  const { cartItems, isCartOpen, toggleSetIsCartOpen } = useCartContext();
+  const { alert, confirm } = useAlert();
 
-  const { usuario, autenticado, loadingAuth } = useAuthContext();
+  const [menuAberto, setMenuAberto] = useState(false);
+  const [saindo, setSaindo] = useState(false);
+  const headerRef = useRef(null);
+  const menuRef = useRef(null);
+  const botaoMenuRef = useRef(null);
 
-  // Identifica o administrador
-  const isAdmin = usuario?.isAdmin === true;
+  const paginaLogin = pathname.startsWith("/logon") || pathname.startsWith("/cadastro");
+  const paginaHome = pathname === "/";
+  const permissoes = usuario?.permissoes || [];
+  const isAdmin = autenticado && (usuario?.isAdmin === true || (usuario?.isFuncionario === true && permissoes.includes("ADMIN")));
+  const quantidade = isAdmin ? 0 : getAmountOfItemsInCart(cartItems);
+  const pode = (funcao) => usuario?.isFuncionario === true &&
+    (usuario?.isAdmin === true || permissoes.includes("ADMIN") || permissoes.includes(funcao));
 
-  // Identifica as páginas
-  const paginaLogin =
-    pathname.startsWith("/logon") || pathname.startsWith("/cadastro");
+  // Mantém os filtros abaixo do cabeçalho, inclusive após redimensionamento.
+  useLayoutEffect(() => {
+    const elemento = headerRef.current;
+    if (!elemento) return;
+    const atualizarAltura = () => {
+      document.documentElement.style.setProperty("--altura-cabecalho", `${elemento.getBoundingClientRect().height}px`);
+    };
+    atualizarAltura();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(atualizarAltura) : null;
+    observer?.observe(elemento);
+    window.addEventListener("resize", atualizarAltura);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", atualizarAltura);
+      document.documentElement.style.removeProperty("--altura-cabecalho");
+    };
+  }, []);
 
-  const paginaCompleta =
-    pathname === "/" || pathname.startsWith("/ProdutoSelect/");
+  useEffect(() => { setMenuAberto(false); }, [location.key, autenticado, usuario?.id]);
 
-  // Define quais botões serão exibidos
-  const renderizarBotoes = () => {
-    // 1. Enquanto verifica a autenticação
-    if (loadingAuth) {
-      return null;
-    }
+  // Fecha ao clicar fora ou pressionar ESC.
+  useEffect(() => {
+    if (!menuAberto) return;
+    const aoClicar = (event) => {
+      if (!menuRef.current?.contains(event.target)) setMenuAberto(false);
+    };
+    const aoTeclar = (event) => {
+      if (event.key === "Escape") {
+        setMenuAberto(false);
+        botaoMenuRef.current?.focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener("pointerdown", aoClicar);
+    document.addEventListener("keydown", aoTeclar);
+    return () => {
+      document.removeEventListener("pointerdown", aoClicar);
+      document.removeEventListener("keydown", aoTeclar);
+    };
+  }, [menuAberto]);
 
-    // 2. Login e cadastro: somente logo
-    if (paginaLogin) {
-      return null;
-    }
-
-    // 3. Visitante: somente botão de entrar
-    if (!autenticado) {
-      return <UserLogonButton />;
-    }
-
-    // 4. Administrador
-    if (isAdmin) {
-      return (
-        <div className="flex items-center justify-end gap-3">
-          <UserButtonAdm />
-          <UserLogonButton />
-        </div>
-      );
-    }
-
-    // 5. Cliente na Home e detalhes dos produtos
-    if (paginaCompleta) {
-      return (
-        <div className="flex items-center justify-end gap-3">
-          <UserButtons />
-          <UserLogonButton />
-        </div>
-      );
-    }
-
-    // 6. Cliente nas demais páginas
-    return <UserLogonButton />;
+  const abrirCarrinho = () => {
+    if (isAdmin) return;
+    setMenuAberto(false);
+    // Na estrutura conhecida, o CartOverlay está montado na Home.
+    if (!paginaHome) navigate("/");
+    if (!isCartOpen) toggleSetIsCartOpen();
   };
 
-  return (
-    <header
-      className="sticky top-0 left-0 right-0 w-full
-      flex items-center justify-between
-      px-4 md:px-8 py-4
-      bg-slate-950 text-base
-      shadow-xl shadow-slate-400 z-50"
-    >
-      {/* LOGO */}
+  const confirmarSaida = async () => {
+    setMenuAberto(false);
+    if (saindo) return;
+    setSaindo(true);
+    try {
+      const confirmado = await confirm({
+        tipo: "aviso", titulo: "Encerrar sessão?",
+        mensagem: "Deseja realmente sair da sua conta?",
+        textoConfirmar: "Sim, sair", textoCancelar: "Não",
+      });
+      if (!confirmado) return;
+      if (await logout()) {
+        navigate("/", { replace: true });
+        await alert({ tipo: "sucesso", titulo: "Sessão encerrada", mensagem: "Você saiu da sua conta com sucesso.", textoBotao: "OK" });
+      } else {
+        await alert({ tipo: "erro", titulo: "Erro ao sair", mensagem: "Não foi possível encerrar sua sessão." });
+      }
+    } catch (error) {
+      console.error("Erro ao sair:", error);
+      await alert({ tipo: "erro", titulo: "Erro ao sair", mensagem: "Não foi possível encerrar sua sessão." });
+    } finally {
+      setSaindo(false);
+    }
+  };
 
-      <Link to="/" className="flex-none shrink-0">
-        <div className="w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16 flex items-center justify-center">
-          <img
-            src={logo}
-            alt="Logo HOM"
-            className="w-full h-full object-contain"
-          />
-        </div>
+  const linksAdmin = [
+    { permissao: "PRODUTOS", to: "/admin/familias", icon: faLayerGroup, texto: "Famílias de produtos" },
+    { permissao: "PRODUTOS", to: "/admin/produtos/novo", icon: faFileCirclePlus, texto: "Cadastro de produtos" },
+    { permissao: "VENDAS", to: "/admin/vendas", icon: faHandshake, texto: "Gestão de vendas" },
+    { permissao: "FINANCEIRO", to: "/admin/financeiro", icon: faMoneyBillTrendUp, texto: "Financeiro" },
+  ].filter((item) => pode(item.permissao));
+
+  return (
+    <header ref={headerRef} className="hmo-header" data-home={paginaHome}>
+      <Link to="/" className="hmo-logo" aria-label="HMO — Página inicial">
+        <img src={logo} alt="Logo HMO" />
       </Link>
 
-      {/* BOTÕES CONFORME O ACESSO */}
+      <div className="hmo-brand">HMO - Importados e Acessórios</div>
 
-      {renderizarBotoes()}
+      <div className="hmo-header-actions" ref={menuRef}>
+        {!loadingAuth && !paginaLogin && (
+          autenticado ? (
+            <>
+              <button ref={botaoMenuRef} type="button" className="hmo-menu-toggle"
+                aria-label={menuAberto ? "Fechar menu" : "Abrir menu"}
+                aria-expanded={menuAberto} aria-controls="hmo-menu"
+                onClick={() => setMenuAberto((anterior) => !anterior)}>
+                <FontAwesomeIcon icon={menuAberto ? faXmark : faBars} />
+                <span className="hmo-menu-label">Menu</span>
+                {quantidade > 0 && <span className="hmo-count" aria-label={`${quantidade} itens no carrinho`}>{quantidade}</span>}
+              </button>
+
+              {menuAberto && (
+                <nav id="hmo-menu" aria-label="Menu da conta" className="hmo-dropdown">
+                  <div className="hmo-account">
+                    <span>Olá, {usuario?.nome || "Cliente"}</span>
+                    <small>{isAdmin ? "Administrador" : usuario?.isFuncionario ? "Funcionário" : "Minha conta"}</small>
+                  </div>
+
+                  {!isAdmin && <>
+                  <button type="button" className="hmo-menu-item" onClick={abrirCarrinho}>
+                    <FontAwesomeIcon icon={faBagShopping} />
+                    <span>Meu carrinho</span>
+                    {quantidade > 0 && <span className="hmo-item-count">{quantidade}</span>}
+                  </button>
+                  <Link to="/history" className="hmo-menu-item" onClick={() => setMenuAberto(false)}>
+                    <FontAwesomeIcon icon={faReceipt} />
+                    <span>Minhas compras</span>
+                  </Link>
+                  </>}
+
+                  {linksAdmin.length > 0 && (
+                    <>
+                      <div className="hmo-menu-section">Administração</div>
+                      {linksAdmin.map(({ to, icon, texto }) => (
+                        <Link key={to} to={to} className="hmo-menu-item" onClick={() => setMenuAberto(false)}>
+                          <FontAwesomeIcon icon={icon} /><span>{texto}</span>
+                        </Link>
+                      ))}
+                    </>
+                  )}
+
+                  <div className="hmo-menu-divider" />
+                  <button type="button" className="hmo-menu-item hmo-logout" disabled={saindo} onClick={confirmarSaida}>
+                    <FontAwesomeIcon icon={faRightFromBracket} /><span>Sair da conta</span>
+                  </button>
+                </nav>
+              )}
+            </>
+          ) : (
+            <Link to="/logon" state={{ from: location }} className="hmo-login">
+              <FontAwesomeIcon icon={faUser} /><span>Entrar</span>
+            </Link>
+          )
+        )}
+      </div>
     </header>
   );
 };

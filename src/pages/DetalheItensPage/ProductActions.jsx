@@ -1,3 +1,4 @@
+import { TELEFONE_VENDEDOR } from "../../services/freteService";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
 import { faShareNodes } from "@fortawesome/free-solid-svg-icons";
@@ -35,7 +36,7 @@ Valor: ${precoFormatado}`,
   };
 
   const tirarDuvidas = () => {
-    const telefone = "5524999448208";
+    const telefone = TELEFONE_VENDEDOR;
 
     const mensagem = `Olá! Gostaria de tirar algumas dúvidas sobre este produto.
 
