@@ -2,7 +2,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faUser } from "@fortawesome/free-solid-svg-icons";
 
 const CheckoutBuyer = ({ usuario }) => {
-  const cardStyle = "bg-white border border-slate-200 rounded-xl shadow-sm p-4";
+  const cardStyle = "rounded-xl shadow-sm min-w-0 h-full";
 
   return (
     <div className={cardStyle}>

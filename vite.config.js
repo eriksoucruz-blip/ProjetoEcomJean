@@ -21,8 +21,8 @@ export default defineConfig({
 
         display: "standalone",
 
-        background_color: "#303136",
-        theme_color: "#020617",
+        background_color: "#fcf4e8",
+        theme_color: "#fcf4e8",
 
         lang: "pt-BR",
 

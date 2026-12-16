@@ -23,7 +23,11 @@ const ProductCard = ({
   const navigate = useNavigate();
   const { autenticado, usuario, loadingAuth } = useAuthContext();
   const location = useLocation();
-  const isAdmin = autenticado && (usuario?.isAdmin === true || (usuario?.isFuncionario === true && usuario?.permissoes?.includes("ADMIN")));
+  const isAdmin =
+    autenticado &&
+    (usuario?.isAdmin === true ||
+      (usuario?.isFuncionario === true &&
+        usuario?.permissoes?.includes("ADMIN")));
 
   const produtoIndisponivel = stock <= 0 || !active;
 
@@ -33,7 +37,9 @@ const ProductCard = ({
     currency: "BRL",
   });
 
-  const aguardandoCarrinho = loadingAuth || (autenticado && (carrinhoPronto === false || sincronizandoCarrinho));
+  const aguardandoCarrinho =
+    loadingAuth ||
+    (autenticado && (carrinhoPronto === false || sincronizandoCarrinho));
   const verificarLogin = () => {
     if (autenticado) return true;
     navigate("/logon", { state: { from: location } });
@@ -41,12 +47,24 @@ const ProductCard = ({
   };
 
   const comprarAgora = async () => {
-    if (produtoIndisponivel || aguardandoCarrinho || isAdmin || !verificarLogin()) return;
+    if (
+      produtoIndisponivel ||
+      aguardandoCarrinho ||
+      isAdmin ||
+      !verificarLogin()
+    )
+      return;
     if (await addtocart(id)) navigate("/checkout");
   };
 
   const adicionarCarrinho = async () => {
-    if (produtoIndisponivel || aguardandoCarrinho || isAdmin || !verificarLogin()) return;
+    if (
+      produtoIndisponivel ||
+      aguardandoCarrinho ||
+      isAdmin ||
+      !verificarLogin()
+    )
+      return;
     await addtocart(id);
   };
 
@@ -72,8 +90,8 @@ const ProductCard = ({
       <Link to={`/ProdutoSelect/${id}`} className="block w-full">
         <img
           src={image}
-          className="w-full aspect-[4/3] object-contain group-hover:scale-110 rounded-lg
-          mb-4 my-3 transition duration-300
+          className="w-full aspect-[4/3] object-contain rounded-lg
+          mb-4 my-3
           cursor-pointer"
           alt={name}
         />

@@ -10,13 +10,20 @@ import { useNavigate, useLocation } from "react-router-dom";
 import ProductActions from "./ProductActions";
 import ProductImageCarousel from "./ProductImageCarousel";
 import ProductVariantSelector from "./ProductVariantSelector";
+import ResultadoFrete from "../../components/Entrega/ResultadoFrete";
 
 const ProductDetailInfo = ({ product }) => {
   const { addtocart, carrinhoPronto, sincronizandoCarrinho } = useCartContext();
   const { autenticado, usuario, loadingAuth } = useAuthContext();
   const location = useLocation();
-  const isAdmin = autenticado && (usuario?.isAdmin === true || (usuario?.isFuncionario === true && usuario?.permissoes?.includes("ADMIN")));
-  const aguardandoCarrinho = loadingAuth || (autenticado && (carrinhoPronto === false || sincronizandoCarrinho));
+  const isAdmin =
+    autenticado &&
+    (usuario?.isAdmin === true ||
+      (usuario?.isFuncionario === true &&
+        usuario?.permissoes?.includes("ADMIN")));
+  const aguardandoCarrinho =
+    loadingAuth ||
+    (autenticado && (carrinhoPronto === false || sincronizandoCarrinho));
 
   const { showLoading, hideLoading } = useLoading();
 
@@ -25,14 +32,17 @@ const ProductDetailInfo = ({ product }) => {
   const [consultandoFrete, setConsultandoFrete] = useState(false);
   const consultaRef = useRef(null);
 
-  useEffect(() => () => {
-    if (consultaRef.current) {
-      const controller = consultaRef.current;
-      consultaRef.current = null;
-      controller.abort();
-      hideLoading();
-    }
-  }, [hideLoading]);
+  useEffect(
+    () => () => {
+      if (consultaRef.current) {
+        const controller = consultaRef.current;
+        consultaRef.current = null;
+        controller.abort();
+        hideLoading();
+      }
+    },
+    [hideLoading],
+  );
 
   const precoFormatado = product.price.toLocaleString("pt-BR", {
     style: "currency",
@@ -48,7 +58,14 @@ const ProductDetailInfo = ({ product }) => {
   };
 
   const comprarAgora = async () => {
-    if (product.stock <= 0 || !product.active || aguardandoCarrinho || isAdmin || !verificarLogin()) return;
+    if (
+      product.stock <= 0 ||
+      !product.active ||
+      aguardandoCarrinho ||
+      isAdmin ||
+      !verificarLogin()
+    )
+      return;
     if (await addtocart(product.id)) navigate("/checkout");
   };
 
@@ -68,10 +85,16 @@ const ProductDetailInfo = ({ product }) => {
     const timeout = setTimeout(() => controller.abort(), 12000);
 
     try {
-      const resultado = await consultarFretePorCep(cepLimpo, { signal: controller.signal });
+      const resultado = await consultarFretePorCep(cepLimpo, {
+        signal: controller.signal,
+      });
       if (consultaRef.current === controller) setResultadoFrete(resultado);
     } catch {
-      if (consultaRef.current === controller) setResultadoFrete({ tipo: "erro", mensagem: "Consulta interrompida. Tente novamente." });
+      if (consultaRef.current === controller)
+        setResultadoFrete({
+          tipo: "erro",
+          mensagem: "Consulta interrompida. Tente novamente.",
+        });
     } finally {
       clearTimeout(timeout);
       if (consultaRef.current === controller) {
@@ -83,7 +106,14 @@ const ProductDetailInfo = ({ product }) => {
   };
 
   const adicionarCarrinho = async () => {
-    if (product.stock <= 0 || !product.active || aguardandoCarrinho || isAdmin || !verificarLogin()) return;
+    if (
+      product.stock <= 0 ||
+      !product.active ||
+      aguardandoCarrinho ||
+      isAdmin ||
+      !verificarLogin()
+    )
+      return;
     await addtocart(product.id);
   };
 
@@ -128,7 +158,10 @@ const ProductDetailInfo = ({ product }) => {
               placeholder="00000-000"
               value={cep}
               disabled={consultandoFrete}
-              onChange={(e) => { setCep(e.target.value); setResultadoFrete(null); }}
+              onChange={(e) => {
+                setCep(e.target.value);
+                setResultadoFrete(null);
+              }}
               className="flex-1 border border-slate-300 rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500 w-auto"
             />
 
@@ -141,17 +174,10 @@ const ProductDetailInfo = ({ product }) => {
               Consultar
             </button>
           </div>
+          {/* RESULTADO DA CONSULTA */}
           {resultadoFrete && (
-            <div
-              className={`mt-3 p-3 rounded-lg text-sm ${
-                resultadoFrete.tipo === "gratis"
-                  ? "bg-green-100 text-green-700"
-                  : resultadoFrete.tipo === "vendedor"
-                    ? "bg-yellow-100 text-yellow-700"
-                    : "bg-red-100 text-red-700"
-              }`}
-            >
-              {resultadoFrete.mensagem}
+            <div className="mt-3">
+              <ResultadoFrete resultado={resultadoFrete} compacto />
             </div>
           )}
         </div>
@@ -159,29 +185,32 @@ const ProductDetailInfo = ({ product }) => {
           <AdminProductActions product={product} />
         ) : (
           <>
-        <button
-          type="button"
-          onClick={comprarAgora}
-          disabled={product.stock <= 0 || !product.active || aguardandoCarrinho}
-          className="bg-blue-600 hover:bg-blue-700
+            <button
+              type="button"
+              onClick={comprarAgora}
+              disabled={
+                product.stock <= 0 || !product.active || aguardandoCarrinho
+              }
+              className="bg-blue-600 hover:bg-blue-700
           text-white rounded-lg p-3 flex items-center
           justify-center gap-2 transition duration-300
           cursor-pointer disabled:opacity-50
           disabled:cursor-not-allowed font-semibold"
-        >
-          <FontAwesomeIcon icon={faCreditCard} />
-          Comprar agora
-        </button>
-        <button
-          type="button"
-          className="bg-slate-950 hover:bg-slate-700 text-white rounded-lg p-3 flex items-center justify-center gap-2 transition duration-300 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          disabled={product.stock <= 0 || !product.active || aguardandoCarrinho}
-          onClick={() => adicionarCarrinho()}
-        >
-          <FontAwesomeIcon icon={faCartPlus} />
-          Adicionar ao carrinho
-        </button>
-
+            >
+              <FontAwesomeIcon icon={faCreditCard} />
+              Comprar agora
+            </button>
+            <button
+              type="button"
+              className="bg-slate-950 hover:bg-slate-700 text-white rounded-lg p-3 flex items-center justify-center gap-2 transition duration-300 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              disabled={
+                product.stock <= 0 || !product.active || aguardandoCarrinho
+              }
+              onClick={() => adicionarCarrinho()}
+            >
+              <FontAwesomeIcon icon={faCartPlus} />
+              Adicionar ao carrinho
+            </button>
           </>
         )}
 

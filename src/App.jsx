@@ -25,6 +25,10 @@ const DetalheitensPage = lazy(
 
 const LogonPage = lazy(() => import("./pages/TelaLogon/LogonPage"));
 
+const ConfiguracoesPage = lazy(
+  () => import("./pages/ConfiguracoesPage/ConfiguracoesPage"),
+);
+
 const Checkout = lazy(() => import("./pages/CheckoutPage/Checkout"));
 
 const PurchaseHistory = lazy(
@@ -95,6 +99,11 @@ const AppRoutes = () => {
 
       <Route element={<ProtectedRoute permissoes={["FINANCEIRO"]} />}>
         <Route path="/admin/financeiro" element={<FinanceiroPage />} />
+      </Route>
+
+      {/* GESTÃO ADM */}
+      <Route element={<ProtectedRoute permissoes={["ADMIN"]} />}>
+        <Route path="/admin/configuracoes" element={<ConfiguracoesPage />} />
       </Route>
     </Routes>
   );

@@ -3,7 +3,7 @@ import { faLocationDot } from "@fortawesome/free-solid-svg-icons";
 
 const CheckoutAddress = ({ endereco, enderecoValido, onAlterarEndereco }) => {
   return (
-    <section className="bg-white border border-slate-200 rounded-xl shadow-sm p-4">
+    <section className=" rounded-xl shadow-sm min-w-0 h-full">
       {/* TÍTULO */}
 
       <h2 className="font-semibold text-slate-900 mb-3 flex items-center gap-2">

@@ -1,10 +1,25 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBars, faXmark, faUser, faBagShopping, faReceipt, faFileCirclePlus, faLayerGroup, faHandshake, faMoneyBillTrendUp, faRightFromBracket } from "@fortawesome/free-solid-svg-icons";
+import {
+  faBars,
+  faXmark,
+  faUser,
+  faBagShopping,
+  faReceipt,
+  faFileCirclePlus,
+  faLayerGroup,
+  faGear,
+  faHandshake,
+  faMoneyBillTrendUp,
+  faRightFromBracket,
+} from "@fortawesome/free-solid-svg-icons";
 import logo from "../../assets/logo/logo-Sem.png";
 import { useAuthContext } from "../../contexts/AuthContext";
-import { useCartContext, getAmountOfItemsInCart } from "../../contexts/CartContext";
+import {
+  useCartContext,
+  getAmountOfItemsInCart,
+} from "../../contexts/CartContext";
 import { useAlert } from "../../contexts/AlertContext";
 import "./hmo-theme.css";
 
@@ -22,23 +37,36 @@ const Header = () => {
   const menuRef = useRef(null);
   const botaoMenuRef = useRef(null);
 
-  const paginaLogin = pathname.startsWith("/logon") || pathname.startsWith("/cadastro");
+  const paginaLogin =
+    pathname.startsWith("/logon") || pathname.startsWith("/cadastro");
   const paginaHome = pathname === "/";
   const permissoes = usuario?.permissoes || [];
-  const isAdmin = autenticado && (usuario?.isAdmin === true || (usuario?.isFuncionario === true && permissoes.includes("ADMIN")));
+  const isAdmin =
+    autenticado &&
+    (usuario?.isAdmin === true ||
+      (usuario?.isFuncionario === true && permissoes.includes("ADMIN")));
   const quantidade = isAdmin ? 0 : getAmountOfItemsInCart(cartItems);
-  const pode = (funcao) => usuario?.isFuncionario === true &&
-    (usuario?.isAdmin === true || permissoes.includes("ADMIN") || permissoes.includes(funcao));
+  const pode = (funcao) =>
+    usuario?.isFuncionario === true &&
+    (usuario?.isAdmin === true ||
+      permissoes.includes("ADMIN") ||
+      permissoes.includes(funcao));
 
   // Mantém os filtros abaixo do cabeçalho, inclusive após redimensionamento.
   useLayoutEffect(() => {
     const elemento = headerRef.current;
     if (!elemento) return;
     const atualizarAltura = () => {
-      document.documentElement.style.setProperty("--altura-cabecalho", `${elemento.getBoundingClientRect().height}px`);
+      document.documentElement.style.setProperty(
+        "--altura-cabecalho",
+        `${elemento.getBoundingClientRect().height}px`,
+      );
     };
     atualizarAltura();
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(atualizarAltura) : null;
+    const observer =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(atualizarAltura)
+        : null;
     observer?.observe(elemento);
     window.addEventListener("resize", atualizarAltura);
     return () => {
@@ -48,7 +76,9 @@ const Header = () => {
     };
   }, []);
 
-  useEffect(() => { setMenuAberto(false); }, [location.key, autenticado, usuario?.id]);
+  useEffect(() => {
+    setMenuAberto(false);
+  }, [location.key, autenticado, usuario?.id]);
 
   // Fecha ao clicar fora ou pressionar ESC.
   useEffect(() => {
@@ -84,30 +114,71 @@ const Header = () => {
     setSaindo(true);
     try {
       const confirmado = await confirm({
-        tipo: "aviso", titulo: "Encerrar sessão?",
+        tipo: "aviso",
+        titulo: "Encerrar sessão?",
         mensagem: "Deseja realmente sair da sua conta?",
-        textoConfirmar: "Sim, sair", textoCancelar: "Não",
+        textoConfirmar: "Sim, sair",
+        textoCancelar: "Não",
       });
       if (!confirmado) return;
       if (await logout()) {
         navigate("/", { replace: true });
-        await alert({ tipo: "sucesso", titulo: "Sessão encerrada", mensagem: "Você saiu da sua conta com sucesso.", textoBotao: "OK" });
+        await alert({
+          tipo: "sucesso",
+          titulo: "Sessão encerrada",
+          mensagem: "Você saiu da sua conta com sucesso.",
+          textoBotao: "OK",
+        });
       } else {
-        await alert({ tipo: "erro", titulo: "Erro ao sair", mensagem: "Não foi possível encerrar sua sessão." });
+        await alert({
+          tipo: "erro",
+          titulo: "Erro ao sair",
+          mensagem: "Não foi possível encerrar sua sessão.",
+        });
       }
     } catch (error) {
       console.error("Erro ao sair:", error);
-      await alert({ tipo: "erro", titulo: "Erro ao sair", mensagem: "Não foi possível encerrar sua sessão." });
+      await alert({
+        tipo: "erro",
+        titulo: "Erro ao sair",
+        mensagem: "Não foi possível encerrar sua sessão.",
+      });
     } finally {
       setSaindo(false);
     }
   };
 
   const linksAdmin = [
-    { permissao: "PRODUTOS", to: "/admin/familias", icon: faLayerGroup, texto: "Famílias de produtos" },
-    { permissao: "PRODUTOS", to: "/admin/produtos/novo", icon: faFileCirclePlus, texto: "Cadastro de produtos" },
-    { permissao: "VENDAS", to: "/admin/vendas", icon: faHandshake, texto: "Gestão de vendas" },
-    { permissao: "FINANCEIRO", to: "/admin/financeiro", icon: faMoneyBillTrendUp, texto: "Financeiro" },
+    {
+      permissao: "PRODUTOS",
+      to: "/admin/familias",
+      icon: faLayerGroup,
+      texto: "Famílias de produtos",
+    },
+    {
+      permissao: "PRODUTOS",
+      to: "/admin/produtos/novo",
+      icon: faFileCirclePlus,
+      texto: "Cadastro de produtos",
+    },
+    {
+      permissao: "VENDAS",
+      to: "/admin/vendas",
+      icon: faHandshake,
+      texto: "Gestão de vendas",
+    },
+    {
+      permissao: "FINANCEIRO",
+      to: "/admin/financeiro",
+      icon: faMoneyBillTrendUp,
+      texto: "Financeiro",
+    },
+    {
+      permissao: "ADMIN",
+      to: "/admin/configuracoes",
+      icon: faGear,
+      texto: "Configurações do sistema",
+    },
   ].filter((item) => pode(item.permissao));
 
   return (
@@ -119,61 +190,108 @@ const Header = () => {
       <div className="hmo-brand">HMO - Importados e Acessórios</div>
 
       <div className="hmo-header-actions" ref={menuRef}>
-        {!loadingAuth && !paginaLogin && (
-          autenticado ? (
+        {!loadingAuth &&
+          !paginaLogin &&
+          (autenticado ? (
             <>
-              <button ref={botaoMenuRef} type="button" className="hmo-menu-toggle"
+              <button
+                ref={botaoMenuRef}
+                type="button"
+                className="hmo-menu-toggle"
                 aria-label={menuAberto ? "Fechar menu" : "Abrir menu"}
-                aria-expanded={menuAberto} aria-controls="hmo-menu"
-                onClick={() => setMenuAberto((anterior) => !anterior)}>
+                aria-expanded={menuAberto}
+                aria-controls="hmo-menu"
+                onClick={() => setMenuAberto((anterior) => !anterior)}
+              >
                 <FontAwesomeIcon icon={menuAberto ? faXmark : faBars} />
                 <span className="hmo-menu-label">Menu</span>
-                {quantidade > 0 && <span className="hmo-count" aria-label={`${quantidade} itens no carrinho`}>{quantidade}</span>}
+                {quantidade > 0 && (
+                  <span
+                    className="hmo-count"
+                    aria-label={`${quantidade} itens no carrinho`}
+                  >
+                    {quantidade}
+                  </span>
+                )}
               </button>
 
               {menuAberto && (
-                <nav id="hmo-menu" aria-label="Menu da conta" className="hmo-dropdown">
+                <nav
+                  id="hmo-menu"
+                  aria-label="Menu da conta"
+                  className="hmo-dropdown"
+                >
                   <div className="hmo-account">
                     <span>Olá, {usuario?.nome || "Cliente"}</span>
-                    <small>{isAdmin ? "Administrador" : usuario?.isFuncionario ? "Funcionário" : "Minha conta"}</small>
+                    <small>
+                      {isAdmin
+                        ? "Administrador"
+                        : usuario?.isFuncionario
+                          ? "Funcionário"
+                          : "Minha conta"}
+                    </small>
                   </div>
 
-                  {!isAdmin && <>
-                  <button type="button" className="hmo-menu-item" onClick={abrirCarrinho}>
-                    <FontAwesomeIcon icon={faBagShopping} />
-                    <span>Meu carrinho</span>
-                    {quantidade > 0 && <span className="hmo-item-count">{quantidade}</span>}
-                  </button>
-                  <Link to="/history" className="hmo-menu-item" onClick={() => setMenuAberto(false)}>
-                    <FontAwesomeIcon icon={faReceipt} />
-                    <span>Minhas compras</span>
-                  </Link>
-                  </>}
+                  {!isAdmin && (
+                    <>
+                      <button
+                        type="button"
+                        className="hmo-menu-item"
+                        onClick={abrirCarrinho}
+                      >
+                        <FontAwesomeIcon icon={faBagShopping} />
+                        <span>Meu carrinho</span>
+                        {quantidade > 0 && (
+                          <span className="hmo-item-count">{quantidade}</span>
+                        )}
+                      </button>
+                      <Link
+                        to="/history"
+                        className="hmo-menu-item"
+                        onClick={() => setMenuAberto(false)}
+                      >
+                        <FontAwesomeIcon icon={faReceipt} />
+                        <span>Minhas compras</span>
+                      </Link>
+                    </>
+                  )}
 
                   {linksAdmin.length > 0 && (
                     <>
                       <div className="hmo-menu-section">Administração</div>
                       {linksAdmin.map(({ to, icon, texto }) => (
-                        <Link key={to} to={to} className="hmo-menu-item" onClick={() => setMenuAberto(false)}>
-                          <FontAwesomeIcon icon={icon} /><span>{texto}</span>
+                        <Link
+                          key={to}
+                          to={to}
+                          className="hmo-menu-item"
+                          onClick={() => setMenuAberto(false)}
+                        >
+                          <FontAwesomeIcon icon={icon} />
+                          <span>{texto}</span>
                         </Link>
                       ))}
                     </>
                   )}
 
                   <div className="hmo-menu-divider" />
-                  <button type="button" className="hmo-menu-item hmo-logout" disabled={saindo} onClick={confirmarSaida}>
-                    <FontAwesomeIcon icon={faRightFromBracket} /><span>Sair da conta</span>
+                  <button
+                    type="button"
+                    className="hmo-menu-item hmo-logout"
+                    disabled={saindo}
+                    onClick={confirmarSaida}
+                  >
+                    <FontAwesomeIcon icon={faRightFromBracket} />
+                    <span>Sair da conta</span>
                   </button>
                 </nav>
               )}
             </>
           ) : (
             <Link to="/logon" state={{ from: location }} className="hmo-login">
-              <FontAwesomeIcon icon={faUser} /><span>Entrar</span>
+              <FontAwesomeIcon icon={faUser} />
+              <span>Entrar</span>
             </Link>
-          )
-        )}
+          ))}
       </div>
     </header>
   );
