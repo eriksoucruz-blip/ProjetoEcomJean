@@ -8,6 +8,7 @@ export const STATUS_PEDIDO = {
   em_entrega: "Em entrega",
   entregue: "Entregue",
   cancelado: "Cancelado",
+  recusado: "Recusado",
 };
 
 export const criarPedido = async (dados) => {
@@ -62,9 +63,21 @@ export const confirmarSeparacaoPedido = async (id, previsao) => {
 // CANCELAR PEDIDO DO CLIENTE
 // ==========================================
 
-export const cancelarPedidoCliente = async (pedidoId) => {
+export const cancelarPedidoCliente = async (
+  pedidoId,
+  motivo,
+  observacao = "",
+) => {
+  if (!motivo || !motivo.trim() || motivo.length > 150) {
+    throw new Error("Selecione um motivo válido para cancelar.");
+  }
+  if (observacao.trim().length > 300) {
+    throw new Error("A observação deve ter até 300 caracteres.");
+  }
   const { data, error } = await supabase.rpc("cancelar_pedido_cliente", {
     p_pedido_id: pedidoId,
+    p_motivo: motivo.trim(),
+    p_observacao: observacao.trim() || null,
   });
 
   if (error) {
@@ -73,4 +86,92 @@ export const cancelarPedidoCliente = async (pedidoId) => {
   }
 
   return data === true;
+};
+
+// RECUSA ADMINISTRATIVA
+export const recusarPedidoVendedor = async (
+  pedidoId,
+  motivo,
+  observacao = "",
+) => {
+  if (
+    typeof motivo !== "string" ||
+    !motivo.trim() ||
+    motivo.trim().length > 150
+  ) {
+    throw new Error("Selecione um motivo válido para recusa.");
+  }
+  if (typeof observacao !== "string" || observacao.trim().length > 300) {
+    throw new Error("A observação deve ter até 300 caracteres.");
+  }
+  const { data, error } = await supabase.rpc("recusar_pedido_vendedor", {
+    p_pedido_id: pedidoId,
+    p_motivo: motivo.trim(),
+    p_observacao: observacao.trim() || null,
+  });
+  if (error) throw error;
+  return data === true;
+};
+
+// ALTERAR PREVISAO DE ENTREGA (ADMINISTRACAO)
+export const atualizarEntregaPedido = async (pedidoId, previsao, motivo) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(previsao || "")) {
+    throw new Error("Informe uma data de entrega válida.");
+  }
+  if (
+    typeof motivo !== "string" ||
+    motivo.trim().length < 5 ||
+    motivo.trim().length > 500
+  ) {
+    throw new Error("Informe um motivo entre 5 e 500 caracteres.");
+  }
+  const { data, error } = await supabase.rpc("atualizar_entrega_pedido", {
+    p_pedido_id: pedidoId,
+    p_previsao: previsao,
+    p_motivo: motivo.trim(),
+  });
+  if (error) throw error;
+  if (data !== true) throw new Error("A previsão não foi atualizada.");
+  return true;
+};
+
+// FINALIZAR SEPARAÇÃO E INICIAR ENTREGA (ADMIN/VENDAS)
+export const finalizarSeparacaoPedido = async (pedidoId, observacao = "") => {
+  const nota = (observacao ?? "").trim();
+  if (nota.length > 500) {
+    throw new Error("A observação deve ter até 500 caracteres.");
+  }
+  const { data, error } = await supabase.rpc("finalizar_separacao_pedido", {
+    p_pedido: pedidoId,
+    p_observacao: nota || null,
+  });
+  if (error) throw error;
+  if (data !== true) throw new Error("Não foi possível confirmar o envio.");
+  return true;
+};
+
+// CONFIRMAR ENTREGA (ADMIN/VENDAS)
+export const confirmarEntregaPedido = async (
+  pedidoId,
+  dataEntrega,
+  recebidoPor = "",
+  observacao = "",
+) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dataEntrega || "")) {
+    throw new Error("Informe uma data válida de entrega.");
+  }
+  const recebedor = (recebidoPor ?? "").trim();
+  const nota = (observacao ?? "").trim();
+  if (recebedor.length > 150 || nota.length > 500) {
+    throw new Error("Nome ou observação excedem o limite permitido.");
+  }
+  const { data, error } = await supabase.rpc("confirmar_entrega_pedido", {
+    p_pedido: pedidoId,
+    p_data_entrega: dataEntrega,
+    p_recebido_por: recebedor || null,
+    p_observacao: nota || null,
+  });
+  if (error) throw error;
+  if (data !== true) throw new Error("Não foi possível confirmar a entrega.");
+  return true;
 };

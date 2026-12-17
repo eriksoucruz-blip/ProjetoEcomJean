@@ -2660,13 +2660,16 @@ export default LoadingOverlay;
 ARQUIVO: src\components\PedidoCard.jsx
 ======================================================================
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import {
   STATUS_PEDIDO,
   cotarFretePedido,
   confirmarSeparacaoPedido,
   cancelarPedidoCliente,
+  recusarPedidoVendedor,
+  atualizarEntregaPedido,
 } from "../services/pedidosService";
 
 import { useAlert } from "../contexts/AlertContext";
@@ -2674,7 +2677,7 @@ import { useLoading } from "../contexts/LoadingContext";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
-import { faBan, faFloppyDisk } from "@fortawesome/free-solid-svg-icons";
+import { faFloppyDisk } from "@fortawesome/free-solid-svg-icons";
 
 // ==========================================
 // FORMATAÇÃO
@@ -2695,6 +2698,25 @@ const dataBR = (valor) =>
 // COMPONENTE
 // ==========================================
 
+const MOTIVOS = [
+  "Desisti da compra",
+  "Escolhi o produto errado",
+  "Prazo de entrega não atende",
+  "Valor do pedido",
+  "Outro motivo",
+];
+const MOTIVOS_RECUSA = [
+  "Produto indisponível",
+  "Entrega indisponível para a região",
+  "Prazo de entrega não pode ser atendido",
+  "Não foi possível realizar a cotação",
+  "Outro motivo",
+];
+const formatarDataHora = (valor) =>
+  valor
+    ? new Date(valor).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })
+    : null;
+
 const PedidoCard = ({
   pedido,
   administrativo = false,
@@ -2707,8 +2729,59 @@ const PedidoCard = ({
 
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState("");
+  const [modalCancelar, setModalCancelar] = useState(false);
+  const [modoModal, setModoModal] = useState("cliente");
+  const [motivo, setMotivo] = useState("");
+  const [observacao, setObservacao] = useState("");
+  const [erroCancelamento, setErroCancelamento] = useState("");
+  const [modalEntrega, setModalEntrega] = useState(false);
+  const [novaPrevisao, setNovaPrevisao] = useState(
+    pedido.previsao_entrega ?? "",
+  );
+  const [motivoEntrega, setMotivoEntrega] = useState("");
+  const [erroEntrega, setErroEntrega] = useState("");
+  const entregaRef = useRef(null);
+  const entregaInputRef = useRef(null);
+  const modalRef = useRef(null);
+  const motivoRef = useRef(null);
+  const focoAnteriorRef = useRef(null);
+  useEffect(() => {
+    if (!modalCancelar) return;
+    focoAnteriorRef.current = document.activeElement;
+    const anterior = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    motivoRef.current?.focus();
+    const teclado = (e) => {
+      if (e.key === "Escape" && !ocupado) {
+        e.preventDefault();
+        setModalCancelar(false);
+      }
+      if (e.key !== "Tab") return;
+      const controles = Array.from(
+        modalRef.current?.querySelectorAll(
+          "button:not([disabled]), select:not([disabled]), textarea:not([disabled])",
+        ) || [],
+      );
+      if (!controles.length) return;
+      const primeiro = controles[0];
+      const ultimo = controles[controles.length - 1];
+      if (e.shiftKey && document.activeElement === primeiro) {
+        e.preventDefault();
+        ultimo.focus();
+      } else if (!e.shiftKey && document.activeElement === ultimo) {
+        e.preventDefault();
+        primeiro.focus();
+      }
+    };
+    document.addEventListener("keydown", teclado);
+    return () => {
+      document.body.style.overflow = anterior;
+      document.removeEventListener("keydown", teclado);
+      focoAnteriorRef.current?.focus?.();
+    };
+  }, [modalCancelar, ocupado]);
 
-  const { alert, confirm } = useAlert();
+  const { alert } = useAlert();
   const { showLoading, hideLoading } = useLoading();
 
   // ========================================
@@ -2719,12 +2792,108 @@ const PedidoCard = ({
 
   const separar = administrativo && pedido.status === "pagamento_confirmado";
 
+  const podeRecusar =
+    administrativo &&
+    ["aguardando_cotacao", "aguardando_pagamento"].includes(pedido.status) &&
+    pedido.pago_em == null;
+  const podeGerenciarEntrega =
+    administrativo &&
+    ["pagamento_confirmado", "em_separacao", "em_entrega"].includes(
+      pedido.status,
+    );
   const podeCancelar =
     !administrativo &&
     pedido.usuario_id === usuarioAtualId &&
     pedido.status === "aguardando_pagamento" &&
     pedido.pago_em == null;
 
+  useEffect(() => {
+    if (!modalEntrega) return;
+    const anterior = document.body.style.overflow;
+    const focoAnterior = document.activeElement;
+    document.body.style.overflow = "hidden";
+    entregaInputRef.current?.focus();
+    const teclado = (e) => {
+      if (e.key === "Escape" && !ocupado) setModalEntrega(false);
+      if (e.key !== "Tab") return;
+      const controles = Array.from(
+        entregaRef.current?.querySelectorAll(
+          "button:not([disabled]), input:not([disabled]), textarea:not([disabled])",
+        ) || [],
+      );
+      if (!controles.length) return;
+      if (e.shiftKey && document.activeElement === controles[0]) {
+        e.preventDefault();
+        controles[controles.length - 1].focus();
+      } else if (
+        !e.shiftKey &&
+        document.activeElement === controles[controles.length - 1]
+      ) {
+        e.preventDefault();
+        controles[0].focus();
+      }
+    };
+    document.addEventListener("keydown", teclado);
+    return () => {
+      document.body.style.overflow = anterior;
+      document.removeEventListener("keydown", teclado);
+      focoAnterior?.focus?.();
+    };
+  }, [modalEntrega, ocupado]);
+  const abrirEntrega = () => {
+    if (!podeGerenciarEntrega || ocupado) return;
+    setNovaPrevisao(pedido.previsao_entrega ?? "");
+    setMotivoEntrega("");
+    setErroEntrega("");
+    setModalEntrega(true);
+  };
+  const salvarEntrega = async (e) => {
+    e.preventDefault();
+    if (!podeGerenciarEntrega || ocupado) return;
+    if (!novaPrevisao || novaPrevisao < hoje) {
+      setErroEntrega("Informe uma data válida a partir de hoje.");
+      return;
+    }
+    if (novaPrevisao === pedido.previsao_entrega) {
+      setErroEntrega("Selecione uma data diferente da atual.");
+      return;
+    }
+    if (motivoEntrega.trim().length < 5 || motivoEntrega.trim().length > 500) {
+      setErroEntrega("Informe uma justificativa entre 5 e 500 caracteres.");
+      return;
+    }
+    setOcupado(true);
+    setErroEntrega("");
+    showLoading("Atualizando previsão de entrega...");
+    let sucesso = false;
+    try {
+      await atualizarEntregaPedido(
+        pedido.id,
+        novaPrevisao,
+        motivoEntrega.trim(),
+      );
+      sucesso = true;
+      setModalEntrega(false);
+      try {
+        await onAtualizar?.();
+      } catch (e) {
+        console.error("Falha ao atualizar a lista:", e);
+      }
+    } catch (error) {
+      console.error("Erro ao atualizar entrega:", error);
+      setErroEntrega(error.message || "Não foi possível atualizar a entrega.");
+    } finally {
+      hideLoading();
+      setOcupado(false);
+    }
+    if (sucesso)
+      await alert({
+        tipo: "sucesso",
+        titulo: "Previsão atualizada",
+        mensagem:
+          "A nova data foi salva e a alteração registrada no histórico.",
+      });
+  };
   // ========================================
   // DATA ATUAL
   // ========================================
@@ -2777,63 +2946,70 @@ const PedidoCard = ({
   // CANCELAR PEDIDO
   // ========================================
 
-  const cancelarPedido = async () => {
-    if (!podeCancelar || ocupado) return;
-
-    const confirmado = await confirm({
-      tipo: "aviso",
-      titulo: "Cancelar pedido?",
-      mensagem:
-        `Deseja cancelar o pedido #${pedido.id}? ` +
-        "Os produtos reservados voltarão ao estoque disponível.",
-      textoConfirmar: "Sim, cancelar",
-      textoCancelar: "Manter pedido",
-    });
-
-    if (!confirmado) return;
-
+  const abrirCancelamento = (modo = "cliente") => {
+    if (ocupado || (modo === "cliente" ? !podeCancelar : !podeRecusar)) return;
+    setModoModal(modo);
+    setMotivo("");
+    setObservacao("");
+    setErroCancelamento("");
+    setModalCancelar(true);
+  };
+  const cancelarPedido = async (e) => {
+    e.preventDefault();
+    if (ocupado || (modoModal === "cliente" ? !podeCancelar : !podeRecusar))
+      return;
+    const motivosValidos = modoModal === "cliente" ? MOTIVOS : MOTIVOS_RECUSA;
+    if (!motivosValidos.includes(motivo)) {
+      setErroCancelamento("Selecione um motivo.");
+      return;
+    }
+    if (observacao.trim().length > 300) {
+      setErroCancelamento("A observação deve ter até 300 caracteres.");
+      return;
+    }
     setOcupado(true);
-    setErro("");
-
-    showLoading("Cancelando pedido e liberando estoque...");
-
+    setErroCancelamento("");
+    showLoading(
+      modoModal === "cliente"
+        ? "Cancelando pedido e liberando estoque..."
+        : "Recusando pedido...",
+    );
     let erroOperacao = null;
-
+    let cancelou = false;
     try {
-      const sucesso = await cancelarPedidoCliente(pedido.id);
-
-      if (!sucesso) {
-        throw new Error("Não foi possível cancelar o pedido.");
+      const operacao =
+        modoModal === "cliente" ? cancelarPedidoCliente : recusarPedidoVendedor;
+      const sucesso = await operacao(pedido.id, motivo, observacao.trim());
+      if (!sucesso) throw new Error("Não foi possível concluir a operação.");
+      cancelou = true;
+      setModalCancelar(false);
+      try {
+        await onAtualizar?.();
+      } catch (e) {
+        console.error("Falha ao atualizar a lista:", e);
       }
-
-      await onAtualizar?.();
     } catch (error) {
       console.error("Erro ao cancelar pedido:", error);
-
-      erroOperacao = error.message || "Não foi possível cancelar o pedido.";
+      erroOperacao = error.message || "Não foi possível concluir a operação.";
     } finally {
       hideLoading();
       setOcupado(false);
     }
-
     if (erroOperacao) {
-      await alert({
-        tipo: "erro",
-        titulo: "Erro ao cancelar",
-        mensagem: erroOperacao,
-      });
-
+      setErroCancelamento(erroOperacao);
       return;
     }
-
-    await alert({
-      tipo: "sucesso",
-      titulo: "Pedido cancelado",
-      mensagem:
-        "O pedido foi cancelado e os produtos reservados foram liberados.",
-    });
+    if (cancelou)
+      await alert({
+        tipo: "sucesso",
+        titulo:
+          modoModal === "cliente" ? "Pedido cancelado" : "Pedido recusado",
+        mensagem:
+          modoModal === "cliente"
+            ? "O pedido foi cancelado e o estoque reservado foi liberado."
+            : "A recusa foi registrada e o estoque reservado, quando existente, foi liberado.",
+      });
   };
-
   // ========================================
   // INTERFACE
   // ========================================
@@ -2914,6 +3090,24 @@ const PedidoCard = ({
         </p>
       </div>
 
+      {["cancelado", "recusado"].includes(pedido.status) &&
+        pedido.motivo_cancelamento && (
+          <section className="border-t border-slate-200 pt-3 text-sm space-y-1">
+            <p className="font-semibold text-red-600">
+              Motivo: {pedido.motivo_cancelamento}
+            </p>
+            {pedido.observacao_cancelamento && (
+              <p className="whitespace-pre-wrap break-words">
+                Observações: {pedido.observacao_cancelamento}
+              </p>
+            )}
+            {pedido.cancelado_em && (
+              <p className="text-slate-500">
+                Cancelado em: {formatarDataHora(pedido.cancelado_em)}
+              </p>
+            )}
+          </section>
+        )}
       {/* AGUARDANDO COTAÇÃO */}
 
       {!administrativo && pedido.status === "aguardando_cotacao" && (
@@ -2944,7 +3138,7 @@ const PedidoCard = ({
             {podeCancelar && (
               <button
                 type="button"
-                onClick={cancelarPedido}
+                onClick={() => abrirCancelamento("cliente")}
                 disabled={ocupado}
                 className="border border-red-500 text-red-600 hover:bg-red-500/10 rounded-lg px-4 py-2 text-sm font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
               >
@@ -2955,6 +3149,28 @@ const PedidoCard = ({
         </div>
       )}
 
+      {podeRecusar && (
+        <div className="border-t border-slate-200 pt-3">
+          <button
+            type="button"
+            onClick={() => abrirCancelamento("vendedor")}
+            disabled={ocupado}
+            className="border border-red-500 text-red-600 hover:bg-red-500/10 rounded-lg px-4 py-2 text-sm font-medium transition disabled:opacity-50"
+          >
+            Recusar pedido
+          </button>
+        </div>
+      )}
+      {podeGerenciarEntrega && (
+        <button
+          type="button"
+          onClick={abrirEntrega}
+          disabled={ocupado}
+          className="border border-amber-500 text-amber-400 hover:bg-amber-500/10 rounded-lg px-4 py-2 text-sm font-medium transition cursor-pointer disabled:opacity-50"
+        >
+          Gerenciar entrega
+        </button>
+      )}
       {/* COTAÇÃO / SEPARAÇÃO ADMINISTRATIVA */}
 
       {(cotar || separar) && (
@@ -3010,6 +3226,214 @@ const PedidoCard = ({
           </button>
         </form>
       )}
+      {modalEntrega &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/70 p-3 sm:p-6"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !ocupado)
+                setModalEntrega(false);
+            }}
+          >
+            <section
+              ref={entregaRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={`entrega-titulo-${pedido.id}`}
+              className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-amber-500/30 bg-[#292929] p-5 sm:p-6 text-white shadow-2xl"
+            >
+              <h3
+                id={`entrega-titulo-${pedido.id}`}
+                className="text-xl font-bold"
+              >
+                Gerenciar entrega do pedido #{pedido.id}
+              </h3>
+              <p className="mt-2 text-sm text-slate-300">
+                Frete atual:{" "}
+                {pedido.frete == null
+                  ? "A cotar"
+                  : Number(pedido.frete) === 0
+                    ? "Grátis"
+                    : moeda(pedido.frete)}
+                . O valor não será alterado.
+              </p>
+              <p className="mt-1 text-sm text-slate-300">
+                Previsão atual: {dataBR(pedido.previsao_entrega)}
+              </p>
+              <form onSubmit={salvarEntrega} className="mt-5 space-y-4">
+                <label
+                  className="block text-sm font-medium"
+                  htmlFor={`nova-entrega-${pedido.id}`}
+                >
+                  Nova previsão de entrega *
+                  <input
+                    ref={entregaInputRef}
+                    id={`nova-entrega-${pedido.id}`}
+                    type="date"
+                    required
+                    min={hoje}
+                    value={novaPrevisao}
+                    disabled={ocupado}
+                    onChange={(e) => setNovaPrevisao(e.target.value)}
+                    className="mt-2 block w-full rounded-lg border border-slate-500 bg-[#242424] p-3 text-white"
+                  />
+                </label>
+                <label
+                  className="block text-sm font-medium"
+                  htmlFor={`motivo-entrega-${pedido.id}`}
+                >
+                  Motivo da alteração *
+                  <textarea
+                    id={`motivo-entrega-${pedido.id}`}
+                    required
+                    minLength={5}
+                    maxLength={500}
+                    rows={3}
+                    value={motivoEntrega}
+                    disabled={ocupado}
+                    onChange={(e) => setMotivoEntrega(e.target.value)}
+                    placeholder="Explique a necessidade de alterar a previsão..."
+                    className="mt-2 block w-full resize-y rounded-lg border border-slate-500 bg-[#242424] p-3 text-white"
+                  />
+                  <span className="mt-1 block text-right text-xs text-slate-400">
+                    {motivoEntrega.length}/500
+                  </span>
+                </label>
+                {erroEntrega && (
+                  <p role="alert" className="text-sm text-red-300">
+                    {erroEntrega}
+                  </p>
+                )}
+                <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                  <button
+                    type="button"
+                    disabled={ocupado}
+                    onClick={() => setModalEntrega(false)}
+                    className="rounded-lg border border-slate-500 px-5 py-2.5 disabled:opacity-50"
+                  >
+                    Voltar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={
+                      ocupado ||
+                      !novaPrevisao ||
+                      motivoEntrega.trim().length < 5
+                    }
+                    className="rounded-lg bg-[#d7b77a] px-5 py-2.5 font-semibold text-[#29251d] disabled:opacity-50"
+                  >
+                    Salvar previsão
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>,
+          document.body,
+        )}
+      {modalCancelar &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/70 p-3 sm:p-6"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !ocupado)
+                setModalCancelar(false);
+            }}
+          >
+            <section
+              ref={modalRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={`cancelar-titulo-${pedido.id}`}
+              className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-amber-500/30 bg-[#292929] p-5 sm:p-6 text-white shadow-2xl"
+            >
+              <h3
+                id={`cancelar-titulo-${pedido.id}`}
+                className="text-xl font-bold"
+              >
+                {modoModal === "cliente" ? "Cancelar" : "Recusar"} pedido #
+                {pedido.id}
+              </h3>
+              <p className="mt-2 text-sm text-slate-300">
+                {modoModal === "cliente"
+                  ? "O cancelamento libera as unidades reservadas. Esta ação não pode ser desfeita."
+                  : "A recusa será informada ao cliente e liberará o estoque reservado, se houver. Esta ação não pode ser desfeita."}
+              </p>
+              <form onSubmit={cancelarPedido} className="mt-5 space-y-4">
+                <label
+                  className="block text-sm font-medium"
+                  htmlFor={`motivo-${pedido.id}`}
+                >
+                  Motivo{" "}
+                  {modoModal === "cliente" ? "do cancelamento" : "da recusa"} *
+                  <select
+                    ref={motivoRef}
+                    id={`motivo-${pedido.id}`}
+                    required
+                    value={motivo}
+                    onChange={(e) => setMotivo(e.target.value)}
+                    disabled={ocupado}
+                    className="mt-2 block w-full rounded-lg border border-slate-500 bg-[#242424] p-3 text-white"
+                  >
+                    <option value="">Selecione um motivo</option>
+                    {(modoModal === "cliente" ? MOTIVOS : MOTIVOS_RECUSA).map(
+                      (m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+                <label
+                  className="block text-sm font-medium"
+                  htmlFor={`observacao-${pedido.id}`}
+                >
+                  Observações (opcional)
+                  <textarea
+                    id={`observacao-${pedido.id}`}
+                    value={observacao}
+                    maxLength={300}
+                    rows={3}
+                    onChange={(e) => setObservacao(e.target.value)}
+                    disabled={ocupado}
+                    className="mt-2 block w-full resize-y rounded-lg border border-slate-500 bg-[#242424] p-3 text-white"
+                    placeholder="Se desejar, explique o motivo..."
+                  />
+                  <span className="mt-1 block text-right text-xs text-slate-400">
+                    {observacao.length}/300
+                  </span>
+                </label>
+                {erroCancelamento && (
+                  <p role="alert" className="text-sm text-red-300">
+                    {erroCancelamento}
+                  </p>
+                )}
+                <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                  <button
+                    type="button"
+                    disabled={ocupado}
+                    onClick={() => setModalCancelar(false)}
+                    className="rounded-lg border border-slate-500 px-5 py-2.5 disabled:opacity-50"
+                  >
+                    Voltar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={ocupado || !motivo}
+                    className="rounded-lg bg-red-600 px-5 py-2.5 font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                  >
+                    {ocupado
+                      ? "Processando..."
+                      : modoModal === "cliente"
+                        ? "Confirmar cancelamento"
+                        : "Confirmar recusa"}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>,
+          document.body,
+        )}
     </article>
   );
 };
@@ -13290,6 +13714,7 @@ export const STATUS_PEDIDO = {
   em_entrega: "Em entrega",
   entregue: "Entregue",
   cancelado: "Cancelado",
+  recusado: "Recusado",
 };
 
 export const criarPedido = async (dados) => {
@@ -13344,9 +13769,21 @@ export const confirmarSeparacaoPedido = async (id, previsao) => {
 // CANCELAR PEDIDO DO CLIENTE
 // ==========================================
 
-export const cancelarPedidoCliente = async (pedidoId) => {
+export const cancelarPedidoCliente = async (
+  pedidoId,
+  motivo,
+  observacao = "",
+) => {
+  if (!motivo || !motivo.trim() || motivo.length > 150) {
+    throw new Error("Selecione um motivo válido para cancelar.");
+  }
+  if (observacao.trim().length > 300) {
+    throw new Error("A observação deve ter até 300 caracteres.");
+  }
   const { data, error } = await supabase.rpc("cancelar_pedido_cliente", {
     p_pedido_id: pedidoId,
+    p_motivo: motivo.trim(),
+    p_observacao: observacao.trim() || null,
   });
 
   if (error) {
@@ -13355,6 +13792,53 @@ export const cancelarPedidoCliente = async (pedidoId) => {
   }
 
   return data === true;
+};
+
+// RECUSA ADMINISTRATIVA
+export const recusarPedidoVendedor = async (
+  pedidoId,
+  motivo,
+  observacao = "",
+) => {
+  if (
+    typeof motivo !== "string" ||
+    !motivo.trim() ||
+    motivo.trim().length > 150
+  ) {
+    throw new Error("Selecione um motivo válido para recusa.");
+  }
+  if (typeof observacao !== "string" || observacao.trim().length > 300) {
+    throw new Error("A observação deve ter até 300 caracteres.");
+  }
+  const { data, error } = await supabase.rpc("recusar_pedido_vendedor", {
+    p_pedido_id: pedidoId,
+    p_motivo: motivo.trim(),
+    p_observacao: observacao.trim() || null,
+  });
+  if (error) throw error;
+  return data === true;
+};
+
+// ALTERAR PREVISAO DE ENTREGA (ADMINISTRACAO)
+export const atualizarEntregaPedido = async (pedidoId, previsao, motivo) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(previsao || "")) {
+    throw new Error("Informe uma data de entrega válida.");
+  }
+  if (
+    typeof motivo !== "string" ||
+    motivo.trim().length < 5 ||
+    motivo.trim().length > 500
+  ) {
+    throw new Error("Informe um motivo entre 5 e 500 caracteres.");
+  }
+  const { data, error } = await supabase.rpc("atualizar_entrega_pedido", {
+    p_pedido_id: pedidoId,
+    p_previsao: previsao,
+    p_motivo: motivo.trim(),
+  });
+  if (error) throw error;
+  if (data !== true) throw new Error("A previsão não foi atualizada.");
+  return true;
 };
 
 
