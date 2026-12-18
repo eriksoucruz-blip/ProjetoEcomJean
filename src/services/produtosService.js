@@ -109,6 +109,7 @@ export const cadastrarProduto = async (dados) => {
 
   const dadosProduto = {
     ...produto,
+    stock: 0,
 
     // Informações definidas pela família
     brand: familia.brand,

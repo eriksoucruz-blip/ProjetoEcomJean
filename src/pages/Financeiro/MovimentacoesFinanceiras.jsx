@@ -1,12 +1,19 @@
 const MovimentacoesFinanceiras = ({ movimentacoes }) => {
   const formatarMoeda = (valor) =>
-    valor.toLocaleString("pt-BR", {
+    Number(valor).toLocaleString("pt-BR", {
       style: "currency",
       currency: "BRL",
     });
 
   const formatarData = (data) =>
     new Date(`${data}T12:00:00`).toLocaleDateString("pt-BR");
+
+  const nomeOrigem = {
+    manual: "Manual",
+    mercado_pago: "Mercado Pago",
+    despesa: "Despesa",
+    estoque: "Estoque",
+  };
 
   const movimentacoesOrdenadas = [...movimentacoes].sort((a, b) =>
     b.data.localeCompare(a.data),
@@ -26,6 +33,7 @@ const MovimentacoesFinanceiras = ({ movimentacoes }) => {
               <th className="p-3">Descrição</th>
               <th className="p-3">Categoria</th>
               <th className="p-3">Pagamento</th>
+              <th className="p-3">Origem</th>
               <th className="p-3">Tipo</th>
               <th className="p-3 text-right">Valor</th>
             </tr>
@@ -33,7 +41,7 @@ const MovimentacoesFinanceiras = ({ movimentacoes }) => {
 
           <tbody className="divide-y divide-slate-200">
             {movimentacoesOrdenadas.map((item) => (
-              <tr key={item.id} className="hover:bg-slate-50">
+              <tr key={item.id} className="hover:bg-[var(--hmo-hover)] transition-colors">
                 <td className="p-3 whitespace-nowrap">
                   {formatarData(item.data)}
                 </td>
@@ -43,6 +51,7 @@ const MovimentacoesFinanceiras = ({ movimentacoes }) => {
                 <td className="p-3">{item.categoria}</td>
 
                 <td className="p-3">{item.formaPagamento}</td>
+                <td className="p-3">{nomeOrigem[item.origem] || "Não informada"}</td>
 
                 <td className="p-3">
                   <span
@@ -52,7 +61,7 @@ const MovimentacoesFinanceiras = ({ movimentacoes }) => {
                         : "bg-red-100 text-red-700"
                     }`}
                   >
-                    {item.tipo}
+                    {item.natureza === "perda" ? "Perda (sem caixa)" : item.natureza === "programada" ? "Programada" : item.tipo}
                   </span>
                 </td>
 

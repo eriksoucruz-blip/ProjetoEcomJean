@@ -25,7 +25,6 @@ const estadoInicial = {
   material: "",
   banho: "",
   tamanho: "",
-  stock: "",
   active: true,
 };
 
@@ -214,13 +213,6 @@ const ProductForm = ({ onSave }) => {
       return;
     }
 
-    const estoque = Number(produto.stock);
-
-    if (produto.stock === "" || !Number.isInteger(estoque) || estoque < 0) {
-      alert("O estoque deve ser um número inteiro maior ou igual a zero.");
-      return;
-    }
-
     const preco = Number(produto.price);
 
     if (
@@ -249,7 +241,7 @@ const ProductForm = ({ onSave }) => {
       feminine: produto.gender === "Feminino",
 
       price: preco,
-      stock: estoque,
+      stock: 0,
 
       caseMaterial:
         familiaSelecionada.category === "Relógios"
@@ -262,12 +254,12 @@ const ProductForm = ({ onSave }) => {
           : null,
 
       material:
-        familiaSelecionada.category === "Semijoias" ? produto.material : null,
+        familiaSelecionada.category === "Acessórios" ? produto.material : null,
 
-      banho: familiaSelecionada.category === "Semijoias" ? produto.banho : null,
+      banho: familiaSelecionada.category === "Acessórios" ? produto.banho : null,
 
       tamanho:
-        familiaSelecionada.category === "Semijoias" ? produto.tamanho : null,
+        familiaSelecionada.category === "Acessórios" ? produto.tamanho : null,
 
       image: imagensCompartilhadas ? null : imagemCapa,
       images: imagensCompartilhadas ? [] : imagensExtras,
@@ -411,9 +403,9 @@ const ProductForm = ({ onSave }) => {
                 />
               </div>
 
-              {/* TAMANHO - SEMIJOIAS */}
+              {/* TAMANHO - ACESSÓRIOS */}
 
-              {familiaSelecionada.category === "Semijoias" && (
+              {familiaSelecionada.category === "Acessórios" && (
                 <div>
                   <label className={labelClass}>
                     Tamanho / comprimento
@@ -469,9 +461,9 @@ const ProductForm = ({ onSave }) => {
                 </>
               )}
 
-              {/* SEMIJOIAS */}
+              {/* ACESSÓRIOS */}
 
-              {familiaSelecionada.category === "Semijoias" && (
+              {familiaSelecionada.category === "Acessórios" && (
                 <>
                   <div>
                     <label className={labelClass}>Material</label>
@@ -548,19 +540,9 @@ const ProductForm = ({ onSave }) => {
                 />
               </div>
 
-              <div>
-                <label className={labelClass}>Estoque</label>
-
-                <input
-                  type="number"
-                  name="stock"
-                  min="0"
-                  step="1"
-                  value={produto.stock}
-                  onChange={atualizarCampo}
-                  className={inputClass}
-                  required
-                />
+              <div className="rounded-lg border border-slate-300 p-3 text-sm">
+                <p className="font-semibold">Estoque inicial: 0</p>
+                <p className="text-slate-500">Registre as mercadorias pela entrada de NF na Gestão de estoque.</p>
               </div>
 
               <div className="flex items-center gap-3">

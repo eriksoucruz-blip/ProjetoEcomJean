@@ -175,3 +175,34 @@ export const confirmarEntregaPedido = async (
   if (data !== true) throw new Error("Não foi possível confirmar a entrega.");
   return true;
 };
+
+// CONFIRMAR PAGAMENTO ADMINISTRATIVO (somente ADMIN no servidor)
+export const confirmarPagamentoManual = async (
+  pedidoId,
+  { origem, formaPagamento, observacao = "", referencia = "", verificado = false },
+) => {
+  if (!["simulado", "manual"].includes(origem)) {
+    throw new Error("Origem de pagamento inválida.");
+  }
+  if (!["pix", "cartao", "dinheiro", "transferencia", "boleto"].includes(formaPagamento)) {
+    throw new Error("Forma de pagamento inválida.");
+  }
+  if (observacao.trim().length > 500 || referencia.trim().length > 150) {
+    throw new Error("Observação ou referência excede o limite.");
+  }
+  if (origem === "manual" && (!verificado || !referencia.trim())) {
+    throw new Error("Confirme a conferência do recebimento real e informe a referência.");
+  }
+
+  const { data, error } = await supabase.rpc("confirmar_pagamento_manual", {
+    p_pedido: pedidoId,
+    p_origem: origem,
+    p_forma_pagamento: formaPagamento,
+    p_observacao: observacao.trim() || null,
+    p_referencia: origem === "manual" ? referencia.trim() : null,
+    p_recebimento_verificado: origem === "manual" && verificado === true,
+  });
+  if (error) throw error;
+  if (data !== true) throw new Error("Não foi possível confirmar o pagamento.");
+  return true;
+};

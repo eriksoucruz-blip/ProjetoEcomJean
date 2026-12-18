@@ -1,3 +1,4 @@
+
 import {
   createContext,
   useState,
@@ -10,6 +11,7 @@ import {
 import { useAuthContext } from "./AuthContext";
 import { useAlert } from "./AlertContext";
 
+import { useLoading } from "./LoadingContext";
 import { operarCarrinho } from "../services/carrinhoService";
 
 // ==========================================
@@ -94,6 +96,7 @@ const estadoInicial = (usuarioId = null) => ({
 // ==========================================
 
 const CartContextProvider = ({ children }) => {
+  const { withLoading } = useLoading();
   // ========================================
   // AUTENTICAÇÃO
   // ========================================
@@ -355,10 +358,10 @@ const CartContextProvider = ({ children }) => {
         return Promise.resolve(false);
       }
 
-      return enfileirar(sessao, acao, id);
+      return withLoading(() => enfileirar(sessao, acao, id), "Atualizando carrinho...");
     }
 
-    return enfileirar(sessao, acao);
+    return withLoading(() => enfileirar(sessao, acao), "Limpando carrinho...");
   };
 
   // ========================================

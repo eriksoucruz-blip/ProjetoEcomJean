@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
 
 // COMPONENTES GLOBAIS
@@ -12,7 +12,7 @@ import BackButton from "./components/BackButton";
 // CONTEXTOS
 import CartContextProvider from "./contexts/CartContext";
 import AuthContextProvider from "./contexts/AuthContext";
-import { LoadingProvider } from "./contexts/LoadingContext";
+import { LoadingProvider, useLoading } from "./contexts/LoadingContext";
 import { AlertProvider } from "./contexts/AlertContext";
 
 // PÁGINA INICIAL
@@ -43,23 +43,25 @@ const FamilyPage = lazy(
   () => import("./pages/CadastroEstoque/Cadastro/FamilyPage"),
 );
 
+const EstoquePage = lazy(
+  () => import("./pages/CadastroEstoque/Estoque/EstoquePage"),
+);
+
 const GestaoVendasPage = lazy(
   () => import("./pages/GestaoVendas/GestaoVendasPage"),
 );
 
+const VendaBalcaoPage = lazy(() => import("./pages/GestaoVendas/VendaBalcaoPage"));
+const EditarProdutoPage = lazy(() => import("./pages/CadastroEstoque/Cadastro/EditarProdutoPage"));
+
 const FinanceiroPage = lazy(() => import("./pages/Financeiro/FinanceiroPage"));
 
 // CARREGAMENTO DAS PÁGINAS
-const CarregandoPagina = () => (
-  <div
-    role="status"
-    className="flex-1 min-h-0 flex flex-col items-center justify-center gap-4"
-  >
-    <div className="w-12 h-12 rounded-full border-4 border-slate-200 border-t-blue-600 animate-spin" />
-
-    <p className="text-sm text-slate-500">Carregando página...</p>
-  </div>
-);
+const CarregandoPagina = () => {
+  const { beginLoading } = useLoading();
+  useEffect(() => beginLoading("Carregando página..."), [beginLoading]);
+  return null;
+};
 
 // ROTAS DA APLICAÇÃO
 const AppRoutes = () => {
@@ -85,8 +87,10 @@ const AppRoutes = () => {
 
       <Route element={<ProtectedRoute permissoes={["PRODUTOS"]} />}>
         <Route path="/admin/produtos/novo" element={<CadastroPage />} />
+        <Route path="/admin/produtos/:id/editar" element={<EditarProdutoPage />} />
 
         <Route path="/admin/familias" element={<FamilyPage />} />
+        <Route path="/admin/estoque" element={<EstoquePage />} />
       </Route>
 
       {/* GESTÃO DE VENDAS */}
@@ -104,6 +108,7 @@ const AppRoutes = () => {
       {/* GESTÃO ADM */}
       <Route element={<ProtectedRoute permissoes={["ADMIN"]} />}>
         <Route path="/admin/configuracoes" element={<ConfiguracoesPage />} />
+        <Route path="/admin/vendas/balcao/:id" element={<VendaBalcaoPage />} />
       </Route>
     </Routes>
   );

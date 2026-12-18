@@ -1,3 +1,4 @@
+
 const ProductSpecifications = ({ product }) => {
   const categoria = product.familia?.category || product.category;
 
@@ -25,8 +26,8 @@ const ProductSpecifications = ({ product }) => {
         ]
       : []),
 
-    // Semijoias
-    ...(categoria === "Semijoias"
+    // Acessórios
+    ...(categoria === "Acessórios"
       ? [
           {
             nome: "Material",

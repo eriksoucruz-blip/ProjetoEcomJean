@@ -1,3 +1,4 @@
+
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCartPlus, faCreditCard } from "@fortawesome/free-solid-svg-icons";
 
@@ -122,7 +123,7 @@ const ProductCard = ({
             Ver opções disponíveis
           </Link>
         ) : loadingAuth ? null : isAdmin ? (
-          <AdminProductActions product={{ id, name, sku }} compact />
+          <AdminProductActions product={{ id, name, sku, stock, active }} compact />
         ) : (
           // PRODUTO INDIVIDUAL
 

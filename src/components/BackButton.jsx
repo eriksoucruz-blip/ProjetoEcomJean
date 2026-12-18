@@ -15,7 +15,8 @@ const BackButton = () => {
     const possuiHistorico = window.history.state?.idx > 0;
 
     if (possuiHistorico) {
-      navigate(-1);
+      //navigate(-1);
+      navigate("/");
     } else {
       navigate("/");
     }

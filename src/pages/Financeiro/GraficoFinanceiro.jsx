@@ -1,3 +1,4 @@
+
 import {
   ResponsiveContainer,
   BarChart,
@@ -48,13 +49,17 @@ const GraficoFinanceiro = ({ movimentacoes }) => {
         <div className="w-full h-72">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={dados}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
+              <CartesianGrid stroke="var(--hmo-linha)" strokeDasharray="3 3" vertical={false} />
 
-              <XAxis dataKey="dia" />
+              <XAxis dataKey="dia" tick={{fill:"var(--hmo-texto-sec)"}} />
 
-              <YAxis width={55} />
+              <YAxis width={65} tick={{fill:"var(--hmo-texto-sec)"}} />
 
               <Tooltip
+                cursor={{ fill:"var(--hmo-hover)", opacity:0.35 }}
+                contentStyle={{ background:"var(--hmo-card)", color:"var(--hmo-texto)", border:"1px solid var(--hmo-linha)", borderRadius:8 }}
+                itemStyle={{ color:"var(--hmo-texto)" }}
+                labelStyle={{ color:"var(--hmo-texto)" }}
                 formatter={(valor) =>
                   Number(valor).toLocaleString("pt-BR", {
                     style: "currency",

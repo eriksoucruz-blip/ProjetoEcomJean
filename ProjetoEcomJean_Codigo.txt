@@ -44,7 +44,7 @@ ARQUIVO: package.json
 ARQUIVO: src\App.jsx
 ======================================================================
 
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
 
 // COMPONENTES GLOBAIS
@@ -58,7 +58,7 @@ import BackButton from "./components/BackButton";
 // CONTEXTOS
 import CartContextProvider from "./contexts/CartContext";
 import AuthContextProvider from "./contexts/AuthContext";
-import { LoadingProvider } from "./contexts/LoadingContext";
+import { LoadingProvider, useLoading } from "./contexts/LoadingContext";
 import { AlertProvider } from "./contexts/AlertContext";
 
 // PÁGINA INICIAL
@@ -89,23 +89,25 @@ const FamilyPage = lazy(
   () => import("./pages/CadastroEstoque/Cadastro/FamilyPage"),
 );
 
+const EstoquePage = lazy(
+  () => import("./pages/CadastroEstoque/Estoque/EstoquePage"),
+);
+
 const GestaoVendasPage = lazy(
   () => import("./pages/GestaoVendas/GestaoVendasPage"),
 );
 
+const VendaBalcaoPage = lazy(() => import("./pages/GestaoVendas/VendaBalcaoPage"));
+const EditarProdutoPage = lazy(() => import("./pages/CadastroEstoque/Cadastro/EditarProdutoPage"));
+
 const FinanceiroPage = lazy(() => import("./pages/Financeiro/FinanceiroPage"));
 
 // CARREGAMENTO DAS PÁGINAS
-const CarregandoPagina = () => (
-  <div
-    role="status"
-    className="flex-1 min-h-0 flex flex-col items-center justify-center gap-4"
-  >
-    <div className="w-12 h-12 rounded-full border-4 border-slate-200 border-t-blue-600 animate-spin" />
-
-    <p className="text-sm text-slate-500">Carregando página...</p>
-  </div>
-);
+const CarregandoPagina = () => {
+  const { beginLoading } = useLoading();
+  useEffect(() => beginLoading("Carregando página..."), [beginLoading]);
+  return null;
+};
 
 // ROTAS DA APLICAÇÃO
 const AppRoutes = () => {
@@ -131,8 +133,10 @@ const AppRoutes = () => {
 
       <Route element={<ProtectedRoute permissoes={["PRODUTOS"]} />}>
         <Route path="/admin/produtos/novo" element={<CadastroPage />} />
+        <Route path="/admin/produtos/:id/editar" element={<EditarProdutoPage />} />
 
         <Route path="/admin/familias" element={<FamilyPage />} />
+        <Route path="/admin/estoque" element={<EstoquePage />} />
       </Route>
 
       {/* GESTÃO DE VENDAS */}
@@ -150,6 +154,7 @@ const AppRoutes = () => {
       {/* GESTÃO ADM */}
       <Route element={<ProtectedRoute permissoes={["ADMIN"]} />}>
         <Route path="/admin/configuracoes" element={<ConfiguracoesPage />} />
+        <Route path="/admin/vendas/balcao/:id" element={<VendaBalcaoPage />} />
       </Route>
     </Routes>
   );
@@ -223,27 +228,22 @@ export default App;
 ARQUIVO: src\components\AdminProductActions.jsx
 ======================================================================
 
+
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCashRegister, faPenToSquare } from "@fortawesome/free-solid-svg-icons";
-import { useAlert } from "../contexts/AlertContext";
+import { useNavigate } from "react-router-dom";
 
 const AdminProductActions = ({ product, compact = false }) => {
-  const { alert } = useAlert();
-  const avisar = (acao) => alert({
-    tipo: "info",
-    titulo: `${acao} — em desenvolvimento`,
-    mensagem: `${product.name || "Produto"}${product.sku ? ` (${product.sku})` : ""}. A ação será implementada em uma próxima etapa. Nenhum dado foi alterado.`,
-    textoBotao: "OK",
-  });
-
-  const classe = `hmo-product-action flex items-center justify-center gap-2 w-full rounded-lg transition duration-300 cursor-pointer ${compact ? "p-2 text-sm" : "p-3 font-semibold"}`;
+  const navigate = useNavigate();
+  const indisponivel = product.active === false || (product.stock != null && Number(product.stock)<=0);
+  const classe = `hmo-product-action flex items-center justify-center gap-2 w-full rounded-lg transition duration-300 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${compact ? "p-2 text-sm" : "p-3 font-semibold"}`;
 
   return (
     <>
-      <button type="button" className={`${classe} hmo-action-primary`} onClick={() => avisar("Vender")}>
+      <button type="button" className={`${classe} hmo-action-primary`} disabled={indisponivel} onClick={() => navigate(`/admin/vendas/balcao/${product.id}`)}>
         <FontAwesomeIcon icon={faCashRegister} /> Vender
       </button>
-      <button type="button" className={`${classe} hmo-action-secondary`} onClick={() => avisar("Editar cadastro")}>
+      <button type="button" className={`${classe} hmo-action-secondary`} onClick={() => navigate(`/admin/produtos/${product.id}/editar`)}>
         <FontAwesomeIcon icon={faPenToSquare} /> Editar cadastro
       </button>
     </>
@@ -451,7 +451,8 @@ const BackButton = () => {
     const possuiHistorico = window.history.state?.idx > 0;
 
     if (possuiHistorico) {
-      navigate(-1);
+      //navigate(-1);
+      navigate("/");
     } else {
       navigate("/");
     }
@@ -495,6 +496,7 @@ import {
   faReceipt,
   faFileCirclePlus,
   faLayerGroup,
+  faBox,
   faGear,
   faHandshake,
   faMoneyBillTrendUp,
@@ -646,6 +648,12 @@ const Header = () => {
       to: "/admin/produtos/novo",
       icon: faFileCirclePlus,
       texto: "Cadastro de produtos",
+    },
+    {
+      permissao: "PRODUTOS",
+      to: "/admin/estoque",
+      icon: faBox,
+      texto: "Gestão de estoque",
     },
     {
       permissao: "VENDAS",
@@ -2164,6 +2172,181 @@ export default TotalPriceCell;
 
 
 ======================================================================
+ARQUIVO: src\components\ConfirmacaoPagamentoModal.jsx
+======================================================================
+
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { FORMAS_PAGAMENTO, obterConfiguracaoPagamentos } from "../services/financeiroService";
+
+const moeda = (valor) =>
+  Number(valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+const ConfirmacaoPagamentoModal = ({ pedido, onFechar, onConfirmar }) => {
+  const [config, setConfig] = useState(null);
+  const [erroConfig, setErroConfig] = useState("");
+  const origem = "manual";
+  const [formaPagamento, setFormaPagamento] = useState(
+    FORMAS_PAGAMENTO[pedido.forma_pagamento] ? pedido.forma_pagamento : "pix",
+  );
+  const [observacao, setObservacao] = useState("");
+  const [referencia, setReferencia] = useState("");
+  const [verificado, setVerificado] = useState(false);
+  const [erro, setErro] = useState("");
+  const [processando, setProcessando] = useState(false);
+  const dialogRef = useRef(null);
+  const bloqueioRef = useRef(false);
+
+  useEffect(() => {
+    let ativo = true;
+    obterConfiguracaoPagamentos().then((dados) => {
+      if (!ativo) return;
+      setConfig(dados);
+    }).catch((error) => {
+      if (ativo) setErroConfig(error.message || "Configuração indisponível.");
+    });
+    return () => { ativo = false; };
+  }, []);
+
+  useEffect(() => {
+    const anterior = document.body.style.overflow;
+    const foco = document.activeElement;
+    document.body.style.overflow = "hidden";
+    dialogRef.current?.focus();
+    const teclado = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (!bloqueioRef.current) onFechar();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const controles = Array.from(dialogRef.current?.querySelectorAll(
+        "button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled])",
+      ) || []);
+      if (!controles.length) {
+        e.preventDefault();
+        dialogRef.current?.focus();
+        return;
+      }
+      const primeiro = controles[0], ultimo = controles[controles.length - 1];
+      if (!controles.includes(document.activeElement)) {
+        e.preventDefault();
+        (e.shiftKey ? ultimo : primeiro).focus();
+      } else if (e.shiftKey && document.activeElement === primeiro) {
+        e.preventDefault();
+        ultimo.focus();
+      } else if (!e.shiftKey && document.activeElement === ultimo) {
+        e.preventDefault();
+        primeiro.focus();
+      }
+    };
+    document.addEventListener("keydown", teclado);
+    return () => {
+      document.body.style.overflow = anterior;
+      document.removeEventListener("keydown", teclado);
+      foco?.focus?.();
+    };
+  }, [onFechar]);
+
+  const real = true;
+  const habilitado = Boolean(config && config.manual_real_habilitado);
+  const reservaValida = pedido.estoque_reservado === true &&
+    !pedido.estoque_liberado_em && Boolean(pedido.reserva_expira_em) &&
+    new Date(pedido.reserva_expira_em).getTime() > Date.now();
+
+  const salvar = async (e) => {
+    e.preventDefault();
+    if (bloqueioRef.current || !habilitado) return;
+    if (!reservaValida || new Date(pedido.reserva_expira_em).getTime() <= Date.now()) {
+      setErro("A reserva expirou. Atualize a lista e revise o pedido.");
+      return;
+    }
+    if (real && (!verificado || !referencia.trim())) {
+      setErro("Confirme a conferência do valor e informe a referência de recebimento.");
+      return;
+    }
+    bloqueioRef.current = true;
+    setProcessando(true);
+    setErro("");
+    try {
+      await onConfirmar({ origem, formaPagamento, observacao, referencia, verificado });
+    } catch (error) {
+      setErro(error.message || "Não foi possível confirmar. Confira o status antes de tentar novamente.");
+      bloqueioRef.current = false;
+      setProcessando(false);
+    }
+  };
+
+  const inputClass = "mt-2 block w-full rounded-lg border border-slate-500 bg-[#242424] p-3 text-white";
+
+  return createPortal(
+    <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/70 p-3 sm:p-6"
+      onMouseDown={(e) => { if (e.target === e.currentTarget && !bloqueioRef.current) onFechar(); }}>
+      <section ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-busy={processando}
+        aria-labelledby={`pagamento-titulo-${pedido.id}`}
+        className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-amber-500/30 bg-[#292929] p-5 sm:p-6 text-white shadow-2xl">
+        <h3 id={`pagamento-titulo-${pedido.id}`} className="text-xl font-bold">
+          Confirmar pagamento · Pedido #{pedido.id}
+        </h3>
+        <p className="mt-2 text-2xl font-bold text-green-300">{moeda(pedido.total)}</p>
+        <p className="text-sm text-slate-300">Valor integral do pedido, incluindo frete.</p>
+
+        {!config && !erroConfig && <p role="status" className="mt-4 text-sm">Carregando configuração...</p>}
+        {erroConfig && <p role="alert" className="mt-4 text-sm text-red-300">{erroConfig}</p>}
+
+        <form onSubmit={salvar} className="mt-5 space-y-4">
+          <label className="block text-sm font-medium">
+            Forma efetiva de pagamento
+            <select value={formaPagamento} disabled={processando || !config}
+              onChange={(e) => setFormaPagamento(e.target.value)} className={inputClass}>
+              {Object.entries(FORMAS_PAGAMENTO).map(([codigo, nome]) => (
+                <option key={codigo} value={codigo}>{nome}</option>
+              ))}
+            </select>
+          </label>
+
+              <p className="rounded-lg border border-amber-500/50 p-3 text-sm text-amber-300">
+                Apenas confirme após verificar o recebimento integral. Este botão não realiza uma cobrança.
+              </p>
+              <label className="block text-sm font-medium">
+                Referência do recebimento *
+                <input value={referencia} onChange={(e) => setReferencia(e.target.value)} className={inputClass}
+                  maxLength={150} required disabled={processando || !habilitado} placeholder="Identificador do comprovante" />
+              </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" checked={verificado} disabled={processando || !habilitado}
+                  onChange={(e) => setVerificado(e.target.checked)} />
+                Conferi o recebimento integral fora do sistema.
+              </label>
+          <label className="block text-sm font-medium">
+            Observações (opcional)
+            <textarea value={observacao} onChange={(e) => setObservacao(e.target.value)} className={inputClass}
+              maxLength={500} rows={3} disabled={processando || !habilitado}
+              placeholder="Não informe senhas, dados de cartão ou documentos." />
+          </label>
+          {!reservaValida && <p role="alert" className="text-sm text-red-300">Reserva indisponível ou expirada.</p>}
+          {erro && <p role="alert" className="text-sm text-red-300">{erro}</p>}
+          {processando && <p role="status" className="text-sm text-slate-300">Registrando pagamento...</p>}
+
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <button type="button" disabled={processando} onClick={onFechar}
+              className="rounded-lg border border-slate-500 px-5 py-2.5 disabled:opacity-50">Voltar</button>
+            <button type="submit" disabled={processando || !habilitado || !reservaValida || (real && (!verificado || !referencia.trim()))}
+              className="rounded-lg bg-[#d7b77a] px-5 py-2.5 font-semibold text-[#29251d] disabled:opacity-50">
+              {processando ? "Processando..." : "Confirmar pagamento"}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>,
+    document.body,
+  );
+};
+
+export default ConfirmacaoPagamentoModal;
+
+
+======================================================================
 ARQUIVO: src\components\Entrega\ResultadoFrete.jsx
 ======================================================================
 
@@ -2372,8 +2555,10 @@ export default InfiniteScrollTrigger;
 ARQUIVO: src\components\ListaPedidos.jsx
 ======================================================================
 
+
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useLoading } from "../contexts/LoadingContext";
 import { useAuthContext } from "../contexts/AuthContext";
 
 import { listarPedidos, STATUS_PEDIDO } from "../services/pedidosService";
@@ -2382,6 +2567,7 @@ import PedidoCard from "./PedidoCard";
 
 const ListaPedidos = ({ administrativo = false }) => {
   const { usuario, loadingAuth } = useAuthContext();
+  const { withLoading } = useLoading();
 
   const id = usuario?.id;
 
@@ -2413,7 +2599,7 @@ const ListaPedidos = ({ administrativo = false }) => {
     }));
 
     try {
-      const pedidos = await listarPedidos(administrativo ? null : id);
+      const pedidos = await withLoading(() => listarPedidos(administrativo ? null : id), "Consultando pedidos...");
 
       if (v === versao.current) {
         setEstado({
@@ -2434,7 +2620,7 @@ const ListaPedidos = ({ administrativo = false }) => {
         }));
       }
     }
-  }, [id, administrativo]);
+  }, [id, administrativo, withLoading]);
 
   // ==========================================
   // ATUALIZAÇÃO AUTOMÁTICA
@@ -2605,54 +2791,41 @@ ARQUIVO: src\components\LoadingOverlay.jsx
 
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
-
 import { useLoading } from "../contexts/LoadingContext";
 
 const LoadingOverlay = () => {
-  const { loading, mensagem } = useLoading();
-
+  const { loading, loadingMessage } = useLoading();
+  // Não mexe no overflow do body: os modais já fazem isso e suas limpezas podem conflitar.
   useEffect(() => {
     if (!loading) return;
-
-    const overflowAnterior = document.body.style.overflow;
-
-    document.body.style.overflow = "hidden";
-
+    const bloquear = e => {
+      if (["Tab","Enter"," ","Escape","PageUp","PageDown","Home","End","ArrowUp","ArrowDown"].includes(e.key)) {
+        e.preventDefault(); e.stopImmediatePropagation();
+      }
+    };
+    const impedirRolagem = e => e.preventDefault();
+    document.addEventListener("keydown",bloquear,true);
+    window.addEventListener("wheel",impedirRolagem,{passive:false});
+    window.addEventListener("touchmove",impedirRolagem,{passive:false});
     return () => {
-      document.body.style.overflow = overflowAnterior;
+      document.removeEventListener("keydown",bloquear,true);
+      window.removeEventListener("wheel",impedirRolagem);
+      window.removeEventListener("touchmove",impedirRolagem);
     };
   }, [loading]);
-
   if (!loading) return null;
-
   return createPortal(
-    <div
-      role="alertdialog"
-      aria-modal="true"
-      aria-label={mensagem}
-      aria-busy="true"
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/70 backdrop-blur-sm"
-    >
-      <div className="flex flex-col items-center gap-5 rounded-2xl bg-white px-10 py-8 shadow-2xl max-w-[90vw]">
-        {/* ANIMAÇÃO */}
-
-        <div className="relative flex items-center justify-center">
-          <div className="w-16 h-16 rounded-full border-4 border-slate-200 border-t-blue-600 animate-spin" />
-
-          <div className="text-center">
-            <h2 className="text-lg font-semibold text-slate-900 mt-5">
-              Aguarde um momento
-            </h2>
-
-            <p className="text-sm text-slate-500 mt-2">{mensagem}</p>
-          </div>
-        </div>
+    <div role="status" aria-live="polite" aria-busy="true"
+      className="fixed inset-0 z-[20000] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+      <div className="flex flex-col items-center gap-4 rounded-2xl border shadow-2xl max-w-[90vw] px-8 py-7"
+        style={{background:"var(--hmo-card,#35363a)",color:"var(--hmo-texto,#f4f1eb)",borderColor:"var(--hmo-linha,#666)"}}>
+        <div className="w-14 h-14 rounded-full border-4 border-slate-500/30 border-t-amber-400 animate-spin"/>
+        <h2 className="text-lg font-semibold">Aguarde um momento</h2>
+        <p className="text-sm text-center">{loadingMessage || "Carregando..."}</p>
       </div>
-    </div>,
-    document.body,
+    </div>, document.body
   );
 };
-
 export default LoadingOverlay;
 
 
@@ -2660,7 +2833,7 @@ export default LoadingOverlay;
 ARQUIVO: src\components\PedidoCard.jsx
 ======================================================================
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import {
@@ -2670,9 +2843,16 @@ import {
   cancelarPedidoCliente,
   recusarPedidoVendedor,
   atualizarEntregaPedido,
+  finalizarSeparacaoPedido,
+  confirmarEntregaPedido,
+  confirmarPagamentoManual,
 } from "../services/pedidosService";
 
+import { confirmarRetiradaBalcao } from "../services/operacoesAdminService";
 import { useAlert } from "../contexts/AlertContext";
+import { useAuthContext } from "../contexts/AuthContext";
+import { FORMAS_PAGAMENTO } from "../services/financeiroService";
+import ConfirmacaoPagamentoModal from "./ConfirmacaoPagamentoModal";
 import { useLoading } from "../contexts/LoadingContext";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -2717,6 +2897,224 @@ const formatarDataHora = (valor) =>
     ? new Date(valor).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })
     : null;
 
+// Utiliza a data local de Brasília, inclusive perto da meia-noite UTC.
+const dataSaoPaulo = (valor) =>
+  new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(valor));
+
+// ==========================================
+// MODAL DE ENVIO / CONFIRMAÇÃO DA ENTREGA
+// ==========================================
+
+const ModalAvancoPedido = ({ pedido, modo, hoje, onFechar, onConfirmar }) => {
+  const envio = modo === "envio";
+  const [dataEntrega, setDataEntrega] = useState(hoje);
+  const [recebidoPor, setRecebidoPor] = useState("");
+  const [observacao, setObservacao] = useState("");
+  const [processando, setProcessando] = useState(false);
+  const [erro, setErro] = useState("");
+  const modalRef = useRef(null);
+  const primeiroCampoRef = useRef(null);
+  const bloqueioRef = useRef(false);
+  const dataEnvio = pedido.enviado_em ? dataSaoPaulo(pedido.enviado_em) : "";
+
+  useEffect(() => {
+    const overflowAnterior = document.body.style.overflow;
+    const focoAnterior = document.activeElement;
+    document.body.style.overflow = "hidden";
+    primeiroCampoRef.current?.focus();
+
+    const teclado = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (!bloqueioRef.current) onFechar();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const controles = Array.from(
+        modalRef.current?.querySelectorAll(
+          "button:not([disabled]), input:not([disabled]), textarea:not([disabled])",
+        ) || [],
+      );
+      if (!controles.length) {
+        e.preventDefault();
+        modalRef.current?.focus();
+        return;
+      }
+      const primeiro = controles[0];
+      const ultimo = controles[controles.length - 1];
+      if (!controles.includes(document.activeElement)) {
+        e.preventDefault();
+        (e.shiftKey ? ultimo : primeiro).focus();
+      } else if (e.shiftKey && document.activeElement === primeiro) {
+        e.preventDefault();
+        ultimo.focus();
+      } else if (!e.shiftKey && document.activeElement === ultimo) {
+        e.preventDefault();
+        primeiro.focus();
+      }
+    };
+
+    document.addEventListener("keydown", teclado);
+    return () => {
+      document.removeEventListener("keydown", teclado);
+      document.body.style.overflow = overflowAnterior;
+      focoAnterior?.focus?.();
+    };
+  }, [onFechar]);
+
+  const enviar = async (e) => {
+    e.preventDefault();
+    if (bloqueioRef.current) return;
+
+    if (!envio && (!dataEnvio || dataEntrega < dataEnvio ||
+        !dataEntrega || dataEntrega > hoje)) {
+      setErro("Informe a data efetiva entre a data do envio e hoje.");
+      return;
+    }
+    if (recebidoPor.trim().length > 150 || observacao.trim().length > 500) {
+      setErro("Nome ou observação excedem o limite permitido.");
+      return;
+    }
+
+    bloqueioRef.current = true;
+    setProcessando(true);
+    setErro("");
+    try {
+      await onConfirmar({
+        dataEntrega,
+        recebidoPor: recebidoPor.trim(),
+        observacao: observacao.trim(),
+      });
+    } catch (error) {
+      setErro(error.message || "Não foi possível concluir a operação.");
+      bloqueioRef.current = false;
+      setProcessando(false);
+    }
+  };
+
+  const titulo = envio ? "Finalizar separação" : "Confirmar entrega";
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/70 p-3 sm:p-6"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !bloqueioRef.current) onFechar();
+      }}
+    >
+      <section
+        ref={modalRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-busy={processando}
+        aria-labelledby={`avanco-titulo-${pedido.id}`}
+        className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-amber-500/30 bg-[#292929] p-5 sm:p-6 text-white shadow-2xl"
+      >
+        <h3 id={`avanco-titulo-${pedido.id}`} className="text-xl font-bold">
+          {titulo} · Pedido #{pedido.id}
+        </h3>
+        <p className="mt-2 text-sm text-slate-300">
+          {envio
+            ? "Confirme se todos os produtos foram separados e o pedido está saindo para entrega."
+            : "Confirme que os produtos foram entregues ao destinatário."}
+        </p>
+        <p className="mt-1 text-sm text-slate-300">
+          Previsão de entrega: {dataBR(pedido.previsao_entrega)}
+        </p>
+        {!envio && pedido.enviado_em && (
+          <p className="mt-1 text-sm text-slate-300">
+            Enviado em: {formatarDataHora(pedido.enviado_em)}
+          </p>
+        )}
+        <form onSubmit={enviar} className="mt-5 space-y-4">
+          {!envio && (
+            <>
+              <label className="block text-sm font-medium">
+                Data efetiva da entrega *
+                <input
+                  ref={primeiroCampoRef}
+                  type="date"
+                  required
+                  min={dataEnvio || undefined}
+                  max={hoje}
+                  value={dataEntrega}
+                  disabled={processando}
+                  onChange={(e) => setDataEntrega(e.target.value)}
+                  className="mt-2 block w-full rounded-lg border border-slate-500 bg-[#242424] p-3 text-white"
+                />
+              </label>
+              <label className="block text-sm font-medium">
+                Quem recebeu (opcional)
+                <input
+                  type="text"
+                  maxLength={150}
+                  value={recebidoPor}
+                  disabled={processando}
+                  onChange={(e) => setRecebidoPor(e.target.value)}
+                  placeholder="Nome de quem recebeu"
+                  className="mt-2 block w-full rounded-lg border border-slate-500 bg-[#242424] p-3 text-white"
+                />
+              </label>
+            </>
+          )}
+          <label className="block text-sm font-medium">
+            Observações (opcional)
+            <textarea
+              ref={envio ? primeiroCampoRef : null}
+              rows={3}
+              maxLength={500}
+              value={observacao}
+              disabled={processando}
+              onChange={(e) => setObservacao(e.target.value)}
+              placeholder={envio ? "Detalhes do envio..." : "Detalhes da entrega..."}
+              className="mt-2 block w-full resize-y rounded-lg border border-slate-500 bg-[#242424] p-3 text-white"
+            />
+            <span className="mt-1 block text-right text-xs text-slate-400">
+              {observacao.length}/500
+            </span>
+          </label>
+          {!envio && !dataEnvio && (
+            <p role="alert" className="text-sm text-red-300">
+              O envio deste pedido ainda não possui data registrada.
+            </p>
+          )}
+          {erro && (
+            <p role="alert" className="text-sm text-red-300">{erro}</p>
+          )}
+          {processando && (
+            <p role="status" className="text-sm text-slate-300">
+              Salvando informações do pedido...
+            </p>
+          )}
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              disabled={processando}
+              onClick={onFechar}
+              className="rounded-lg border border-slate-500 px-5 py-2.5 disabled:opacity-50"
+            >
+              Voltar
+            </button>
+            <button
+              type="submit"
+              disabled={processando || (!envio && (!dataEnvio || !dataEntrega))}
+              className="rounded-lg bg-[#d7b77a] px-5 py-2.5 font-semibold text-[#29251d] disabled:opacity-50"
+            >
+              {processando ? "Processando..." : envio ? "Confirmar envio" : "Confirmar entrega"}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>,
+    document.body,
+  );
+};
+
 const PedidoCard = ({
   pedido,
   administrativo = false,
@@ -2728,6 +3126,11 @@ const PedidoCard = ({
   const [previsao, setPrevisao] = useState(pedido.previsao_entrega ?? "");
 
   const [ocupado, setOcupado] = useState(false);
+  const [modalAvanco, setModalAvanco] = useState(null);
+  const [modalPagamento, setModalPagamento] = useState(false);
+  const fecharPagamento = useCallback(() => setModalPagamento(false), []);
+  const [avancoConcluido, setAvancoConcluido] = useState(false);
+  const fecharAvanco = useCallback(() => setModalAvanco(null), []);
   const [erro, setErro] = useState("");
   const [modalCancelar, setModalCancelar] = useState(false);
   const [modoModal, setModoModal] = useState("cliente");
@@ -2781,8 +3184,9 @@ const PedidoCard = ({
     };
   }, [modalCancelar, ocupado]);
 
-  const { alert } = useAlert();
-  const { showLoading, hideLoading } = useLoading();
+  const { alert, confirm } = useAlert();
+  const { usuario } = useAuthContext();
+  const { withLoading } = useLoading();
 
   // ========================================
   // PERMISSÕES
@@ -2790,14 +3194,34 @@ const PedidoCard = ({
 
   const cotar = administrativo && pedido.status === "aguardando_cotacao";
 
-  const separar = administrativo && pedido.status === "pagamento_confirmado";
+  const retiradaBalcao=pedido.canal_venda==="balcao" && pedido.endereco?.retirada===true;
+  const podeConfirmarRetirada=administrativo && retiradaBalcao && pedido.status==="pagamento_confirmado" && Boolean(pedido.pago_em);
+  const separar = administrativo && !retiradaBalcao && pedido.status === "pagamento_confirmado";
+  const podeFinalizarSeparacao =
+    administrativo && pedido.status === "em_separacao";
+  const podeConfirmarEntrega =
+    administrativo && pedido.status === "em_entrega";
+
+  const administrador = usuario?.isFuncionario === true &&
+    usuario?.permissoes?.includes("ADMIN");
+  const podeConfirmarPagamento =
+    administrativo && administrador &&
+    pedido.status === "aguardando_pagamento" && !pedido.pago_em;
+  const reservaPagamentoValida =
+    pedido.estoque_reservado === true &&
+    !pedido.estoque_liberado_em &&
+    Boolean(pedido.reserva_expira_em) &&
+    new Date(pedido.reserva_expira_em).getTime() > Date.now() &&
+    pedido.total != null &&
+    Number.isFinite(Number(pedido.total)) &&
+    Number(pedido.total) >= 0;
 
   const podeRecusar =
     administrativo &&
     ["aguardando_cotacao", "aguardando_pagamento"].includes(pedido.status) &&
     pedido.pago_em == null;
   const podeGerenciarEntrega =
-    administrativo &&
+    administrativo && !retiradaBalcao &&
     ["pagamento_confirmado", "em_separacao", "em_entrega"].includes(
       pedido.status,
     );
@@ -2864,14 +3288,9 @@ const PedidoCard = ({
     }
     setOcupado(true);
     setErroEntrega("");
-    showLoading("Atualizando previsão de entrega...");
     let sucesso = false;
     try {
-      await atualizarEntregaPedido(
-        pedido.id,
-        novaPrevisao,
-        motivoEntrega.trim(),
-      );
+      await withLoading(() => atualizarEntregaPedido(pedido.id, novaPrevisao, motivoEntrega.trim()), "Atualizando previsão de entrega...");
       sucesso = true;
       setModalEntrega(false);
       try {
@@ -2883,7 +3302,6 @@ const PedidoCard = ({
       console.error("Erro ao atualizar entrega:", error);
       setErroEntrega(error.message || "Não foi possível atualizar a entrega.");
     } finally {
-      hideLoading();
       setOcupado(false);
     }
     if (sucesso)
@@ -2904,6 +3322,99 @@ const PedidoCard = ({
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
+
+  // ========================================
+  // CONFIRMAR PAGAMENTO ADMINISTRATIVO
+  // ========================================
+
+  const confirmarPagamento = async (dados) => {
+    if (!podeConfirmarPagamento || ocupado || avancoConcluido || !reservaPagamentoValida) {
+      throw new Error("Pedido indisponível para confirmação. Atualize a lista.");
+    }
+    setOcupado(true);
+    try {
+      await withLoading(() => confirmarPagamentoManual(pedido.id, dados), "Confirmando pagamento...");
+    } catch (error) {
+      console.error("Erro ao confirmar pagamento:", error);
+      setOcupado(false);
+      throw error;
+    }
+
+    // O pagamento já foi gravado e a reserva consumida de forma atômica.
+    setAvancoConcluido(true);
+    fecharPagamento();
+    try {
+      await onAtualizar?.();
+    } catch (error) {
+      console.error("Falha ao atualizar a lista:", error);
+    } finally {
+      setOcupado(false);
+    }
+    await alert({
+      tipo: "sucesso",
+      titulo: "Pagamento confirmado",
+      mensagem: retiradaBalcao ? "Recebimento registrado. Confirme a retirada após entregar o produto." : "O recebimento foi registrado e o pedido liberado para separação.",
+    });
+  };
+
+  // ========================================
+  // FINALIZAR SEPARAÇÃO / CONFIRMAR ENTREGA
+  // ========================================
+
+  const confirmarRetirada = async () => {
+    if (!podeConfirmarRetirada || ocupado || avancoConcluido) return;
+    setOcupado(true);
+    try {
+      if (!await confirm({titulo:"Confirmar retirada?",mensagem:"Confirme somente após entregar o produto ao cliente.",textoConfirmar:"Confirmar retirada",textoCancelar:"Voltar"})) return;
+      const ok=await withLoading(()=>confirmarRetiradaBalcao(pedido.id),"Registrando retirada...");
+      if(ok!==true)throw new Error("Retirada não confirmada.");
+      setAvancoConcluido(true);
+      await onAtualizar?.();
+      await alert({tipo:"sucesso",titulo:"Retirada confirmada",mensagem:"Pedido entregue."});
+    } catch(error) {
+      await alert({tipo:"erro",titulo:"Não foi possível concluir a ação",mensagem:error.message+" Confira a lista antes de repetir."});
+    } finally {setOcupado(false);}
+  };
+
+  const confirmarAvanco = async ({ dataEntrega, recebidoPor, observacao }) => {
+    if (ocupado || avancoConcluido) {
+      throw new Error("Atualize a lista de pedidos antes de tentar novamente.");
+    }
+    const envio = modalAvanco === "envio";
+    if ((envio && !podeFinalizarSeparacao) ||
+        (!envio && (modalAvanco !== "entrega" || !podeConfirmarEntrega))) {
+      throw new Error("Este pedido não está disponível para esta operação.");
+    }
+    if (!pedido.pago_em) {
+      throw new Error("O pedido não possui confirmação de pagamento registrada.");
+    }
+    setOcupado(true);
+    try {
+      await withLoading(() => envio ? finalizarSeparacaoPedido(pedido.id, observacao) : confirmarEntregaPedido(pedido.id, dataEntrega, recebidoPor, observacao), envio ? "Registrando envio..." : "Confirmando entrega...");
+    } catch (error) {
+      console.error("Erro ao atualizar etapa do pedido:", error);
+      setOcupado(false);
+      throw error;
+    }
+
+    // O banco confirmou: não repetir a ação se a atualização visual falhar.
+    setAvancoConcluido(true);
+    fecharAvanco();
+    try {
+      await onAtualizar?.();
+    } catch (error) {
+      console.error("Falha ao atualizar a lista:", error);
+    } finally {
+      setOcupado(false);
+    }
+    await alert({
+      tipo: "sucesso",
+      titulo: envio ? "Pedido em entrega" : "Entrega confirmada",
+      mensagem: envio
+        ? "A separação foi finalizada e o envio registrado."
+        : "A entrega foi registrada e o pedido concluído.",
+    });
+  };
 
   // ========================================
   // SALVAR COTAÇÃO / SEPARAÇÃO
@@ -2927,9 +3438,9 @@ const PedidoCard = ({
           throw new Error("Informe o valor do frete.");
         }
 
-        await cotarFretePedido(pedido.id, Number(frete), previsao);
+        await withLoading(() => cotarFretePedido(pedido.id, Number(frete), previsao), "Salvando cotação e reservando estoque...");
       } else if (separar) {
-        await confirmarSeparacaoPedido(pedido.id, previsao);
+        await withLoading(() => confirmarSeparacaoPedido(pedido.id, previsao), "Confirmando separação...");
       }
 
       await onAtualizar?.();
@@ -2969,17 +3480,12 @@ const PedidoCard = ({
     }
     setOcupado(true);
     setErroCancelamento("");
-    showLoading(
-      modoModal === "cliente"
-        ? "Cancelando pedido e liberando estoque..."
-        : "Recusando pedido...",
-    );
     let erroOperacao = null;
     let cancelou = false;
     try {
       const operacao =
         modoModal === "cliente" ? cancelarPedidoCliente : recusarPedidoVendedor;
-      const sucesso = await operacao(pedido.id, motivo, observacao.trim());
+      const sucesso = await withLoading(() => operacao(pedido.id, motivo, observacao.trim()), modoModal === "cliente" ? "Cancelando pedido e liberando estoque..." : "Recusando pedido...");
       if (!sucesso) throw new Error("Não foi possível concluir a operação.");
       cancelou = true;
       setModalCancelar(false);
@@ -2992,7 +3498,6 @@ const PedidoCard = ({
       console.error("Erro ao cancelar pedido:", error);
       erroOperacao = error.message || "Não foi possível concluir a operação.";
     } finally {
-      hideLoading();
       setOcupado(false);
     }
     if (erroOperacao) {
@@ -3060,16 +3565,13 @@ const PedidoCard = ({
       {/* ENDEREÇO E VALORES */}
 
       <div className="border-t border-slate-200 pt-2 text-sm space-y-1">
-        <p>
-          Destino: {pedido.endereco?.cidade} - {pedido.endereco?.estado} · CEP{" "}
-          {pedido.endereco?.cep}
-        </p>
-
-        {administrativo && (
-          <p>
-            {pedido.endereco?.rua}, {pedido.endereco?.numero} ·{" "}
-            {pedido.endereco?.bairro} {pedido.endereco?.complemento}
-          </p>
+        {retiradaBalcao ? (
+          <p className="font-medium">Venda de balcão · retirada no local</p>
+        ) : (
+          <>
+            <p>Destino: {pedido.endereco?.cidade} - {pedido.endereco?.estado} · CEP {pedido.endereco?.cep}</p>
+            {administrativo && <p>{pedido.endereco?.rua}, {pedido.endereco?.numero} · {pedido.endereco?.bairro} {pedido.endereco?.complemento}</p>}
+          </>
         )}
 
         <p>Subtotal: {moeda(pedido.subtotal)}</p>
@@ -3083,12 +3585,62 @@ const PedidoCard = ({
               : moeda(pedido.frete)}
         </p>
 
-        <p>Previsão de entrega: {dataBR(pedido.previsao_entrega)}</p>
+        {!retiradaBalcao && <p>Previsão de entrega: {dataBR(pedido.previsao_entrega)}</p>}
 
         <p className="text-lg font-bold text-green-700">
           Total: {moeda(pedido.total)}
         </p>
       </div>
+
+      {pedido.pago_em && (
+        <section className="border-t border-slate-200 pt-3 text-sm space-y-1">
+          <p className="font-semibold text-green-700">
+            {pedido.pagamento_origem === "simulado" ? "Registro anterior · fora do financeiro" : "Pagamento confirmado"}
+          </p>
+          <p>Registrado em: {formatarDataHora(pedido.pago_em)}</p>
+          {pedido.forma_pagamento_recebida && (
+            <p>Forma de pagamento: {FORMAS_PAGAMENTO[pedido.forma_pagamento_recebida] || pedido.forma_pagamento_recebida}</p>
+          )}
+          {administrativo && pedido.pagamento_origem === "manual" && (
+            <p>Recebimento confirmado manualmente.</p>
+          )}
+          {administrativo && !pedido.pagamento_origem && (
+            <p className="text-amber-700">Registro anterior sem classificação financeira.</p>
+          )}
+        </section>
+      )}
+
+      {/* REGISTROS DE ENVIO E ENTREGA */}
+      {(pedido.enviado_em || pedido.entregue_em || pedido.data_entrega_efetiva) && (
+        <section className="border-t border-slate-200 pt-3 text-sm space-y-1">
+          {pedido.enviado_em && (
+            <p>Enviado em: {formatarDataHora(pedido.enviado_em)}</p>
+          )}
+          {pedido.data_entrega_efetiva && (
+            <p className="font-semibold text-green-700">
+              Entregue em: {dataBR(pedido.data_entrega_efetiva)}
+            </p>
+          )}
+          {pedido.recebido_por && (
+            <p className="break-words">Recebido por: {pedido.recebido_por}</p>
+          )}
+          {pedido.entregue_em && (administrativo || !pedido.data_entrega_efetiva) && (
+            <p className="text-slate-500">
+              Confirmação registrada em: {formatarDataHora(pedido.entregue_em)}
+            </p>
+          )}
+          {administrativo && pedido.observacao_envio && (
+            <p className="whitespace-pre-wrap break-words">
+              Observação do envio: {pedido.observacao_envio}
+            </p>
+          )}
+          {administrativo && pedido.observacao_entrega && (
+            <p className="whitespace-pre-wrap break-words">
+              Observação da entrega: {pedido.observacao_entrega}
+            </p>
+          )}
+        </section>
+      )}
 
       {["cancelado", "recusado"].includes(pedido.status) &&
         pedido.motivo_cancelamento && (
@@ -3149,27 +3701,59 @@ const PedidoCard = ({
         </div>
       )}
 
-      {podeRecusar && (
-        <div className="border-t border-slate-200 pt-3">
-          <button
-            type="button"
-            onClick={() => abrirCancelamento("vendedor")}
-            disabled={ocupado}
-            className="border border-red-500 text-red-600 hover:bg-red-500/10 rounded-lg px-4 py-2 text-sm font-medium transition disabled:opacity-50"
-          >
-            Recusar pedido
-          </button>
+      {(podeRecusar || podeConfirmarPagamento) && (
+        <div className="border-t border-slate-200 pt-3 space-y-2">
+          <div className="flex flex-wrap gap-2">
+            {podeRecusar && (
+              <button
+                type="button"
+                onClick={() => abrirCancelamento("vendedor")}
+                disabled={ocupado || avancoConcluido}
+                className="border border-red-500 text-red-600 hover:bg-red-500/10 rounded-lg px-4 py-2 text-sm font-medium transition disabled:opacity-50"
+              >
+                Recusar pedido
+              </button>
+            )}
+            {podeConfirmarPagamento && (
+              <button type="button" onClick={() => setModalPagamento(true)}
+                disabled={ocupado || avancoConcluido || !reservaPagamentoValida}
+                className="bg-green-700 hover:bg-green-800 rounded-lg px-4 py-2 text-sm font-medium text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                Confirmar pagamento
+              </button>
+            )}
+          </div>
+          {podeConfirmarPagamento && !reservaPagamentoValida && (
+            <p className="text-sm text-amber-700">
+              Reserva indisponível, expirada ou valor inválido. Atualize a lista antes de confirmar.
+            </p>
+          )}
         </div>
       )}
-      {podeGerenciarEntrega && (
-        <button
-          type="button"
-          onClick={abrirEntrega}
-          disabled={ocupado}
-          className="border border-amber-500 text-amber-400 hover:bg-amber-500/10 rounded-lg px-4 py-2 text-sm font-medium transition cursor-pointer disabled:opacity-50"
-        >
-          Gerenciar entrega
-        </button>
+      {podeConfirmarRetirada && <button type="button" disabled={ocupado||avancoConcluido} onClick={confirmarRetirada}
+        className="rounded-lg bg-green-700 hover:bg-green-800 text-white px-4 py-2 text-sm font-medium disabled:opacity-50">Confirmar retirada no balcão</button>}
+      {(podeGerenciarEntrega || podeFinalizarSeparacao || podeConfirmarEntrega) && (
+        <div className="flex flex-wrap gap-2">
+          {podeGerenciarEntrega && (
+            <button
+              type="button"
+              onClick={abrirEntrega}
+              disabled={ocupado || avancoConcluido}
+              className="border border-amber-500 text-amber-400 hover:bg-amber-500/10 rounded-lg px-4 py-2 text-sm font-medium transition cursor-pointer disabled:opacity-50"
+            >
+              Gerenciar entrega
+            </button>
+          )}
+          {(podeFinalizarSeparacao || podeConfirmarEntrega) && (
+            <button
+              type="button"
+              onClick={() => setModalAvanco(podeFinalizarSeparacao ? "envio" : "entrega")}
+              disabled={ocupado || avancoConcluido}
+              className="bg-green-700 hover:bg-green-800 rounded-lg px-4 py-2 text-sm font-medium text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {podeFinalizarSeparacao ? "Finalizar separação" : "Confirmar entrega"}
+            </button>
+          )}
+        </div>
       )}
       {/* COTAÇÃO / SEPARAÇÃO ADMINISTRATIVA */}
 
@@ -3225,6 +3809,22 @@ const PedidoCard = ({
                 : "Confirmar separação"}
           </button>
         </form>
+      )}
+      {modalPagamento && (
+        <ConfirmacaoPagamentoModal
+          pedido={pedido}
+          onFechar={fecharPagamento}
+          onConfirmar={confirmarPagamento}
+        />
+      )}
+      {modalAvanco && (
+        <ModalAvancoPedido
+          pedido={pedido}
+          modo={modalAvanco}
+          hoje={hoje}
+          onFechar={fecharAvanco}
+          onConfirmar={confirmarAvanco}
+        />
       )}
       {modalEntrega &&
         createPortal(
@@ -4006,6 +4606,7 @@ export default AuthContextProvider;
 ARQUIVO: src\contexts\CartContext.jsx
 ======================================================================
 
+
 import {
   createContext,
   useState,
@@ -4018,6 +4619,7 @@ import {
 import { useAuthContext } from "./AuthContext";
 import { useAlert } from "./AlertContext";
 
+import { useLoading } from "./LoadingContext";
 import { operarCarrinho } from "../services/carrinhoService";
 
 // ==========================================
@@ -4102,6 +4704,7 @@ const estadoInicial = (usuarioId = null) => ({
 // ==========================================
 
 const CartContextProvider = ({ children }) => {
+  const { withLoading } = useLoading();
   // ========================================
   // AUTENTICAÇÃO
   // ========================================
@@ -4363,10 +4966,10 @@ const CartContextProvider = ({ children }) => {
         return Promise.resolve(false);
       }
 
-      return enfileirar(sessao, acao, id);
+      return withLoading(() => enfileirar(sessao, acao, id), "Atualizando carrinho...");
     }
 
-    return enfileirar(sessao, acao);
+    return withLoading(() => enfileirar(sessao, acao), "Limpando carrinho...");
   };
 
   // ========================================
@@ -4420,28 +5023,28 @@ import { createContext, useContext, useState, useCallback } from "react";
 const LoadingContext = createContext(null);
 
 export const LoadingProvider = ({ children }) => {
-  const [loading, setLoading] = useState(false);
-  const [loadingMessage, setLoadingMessage] = useState("");
+  const [legado, setLegado] = useState("");
+  const [tarefas, setTarefas] = useState([]);
 
-  const showLoading = useCallback((mensagem = "Carregando...") => {
-    setLoadingMessage(mensagem);
-    setLoading(true);
+  // Compatibilidade com os componentes antigos.
+  const showLoading = useCallback((mensagem = "Carregando...") => setLegado(mensagem), []);
+  const hideLoading = useCallback(() => setLegado(""), []);
+
+  // Cada transação possui seu próprio identificador; outra chamada não fecha seu loader.
+  const beginLoading = useCallback((mensagem = "Carregando...") => {
+    const token = Symbol();
+    setTarefas(a => [...a,{token,mensagem}]);
+    return () => setTarefas(a => a.filter(t => t.token !== token));
   }, []);
+  const withLoading = useCallback(async (operacao, mensagem = "Carregando...") => {
+    const finish = beginLoading(mensagem);
+    try { return await operacao(); }
+    finally { finish(); }
+  }, [beginLoading]);
 
-  const hideLoading = useCallback(() => {
-    setLoading(false);
-    setLoadingMessage("");
-  }, []);
-
+  const loadingMessage = tarefas.at(-1)?.mensagem || legado;
   return (
-    <LoadingContext.Provider
-      value={{
-        loading,
-        loadingMessage,
-        showLoading,
-        hideLoading,
-      }}
-    >
+    <LoadingContext.Provider value={{loading:!!loadingMessage, loadingMessage, mensagem:loadingMessage, showLoading, hideLoading, beginLoading, withLoading}}>
       {children}
     </LoadingContext.Provider>
   );
@@ -4449,11 +5052,7 @@ export const LoadingProvider = ({ children }) => {
 
 export const useLoading = () => {
   const context = useContext(LoadingContext);
-
-  if (!context) {
-    throw new Error("useLoading deve ser utilizado dentro de LoadingProvider");
-  }
-
+  if (!context) throw new Error("useLoading deve ser utilizado dentro de LoadingProvider");
   return context;
 };
 
@@ -4712,8 +5311,112 @@ export default CadastroPage;
 
 
 ======================================================================
+ARQUIVO: src\pages\CadastroEstoque\Cadastro\EditarProdutoPage.jsx
+======================================================================
+
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useParams, Link } from "react-router-dom";
+import { useLoading } from "../../../contexts/LoadingContext";
+import { useAlert } from "../../../contexts/AlertContext";
+import { buscarProdutoAdmin, editarProdutoAdmin, urlImagemProduto, validarImagemProduto } from "../../../services/operacoesAdminService";
+
+const campo="mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm";
+const campos=["name","description","price","gender","color","caseMaterial","strapMaterial","material","banho","tamanho","active"];
+const montarDados=p=>Object.fromEntries(campos.map(k=>[k,k==="active"?p[k]===true:String(p[k]??"")]));
+const EditarProdutoPage=()=>{
+  const {id}=useParams(),navigate=useNavigate();
+  const {withLoading}=useLoading(),{confirm,alert}=useAlert();
+  const [produto,setProduto]=useState(null),[familia,setFamilia]=useState(null),[dados,setDados]=useState(null);
+  const [carregando,setCarregando]=useState(true),[ocupado,setOcupado]=useState(false),[erro,setErro]=useState("");
+  const [capaNova,setCapaNova]=useState(null),[preview,setPreview]=useState(""),[galeria,setGaleria]=useState([]),[extras,setExtras]=useState([]);
+  const [revisao,setRevisao]=useState(0);
+  const travado=useRef(false);
+  useEffect(()=>{
+    let ativo=true;setCarregando(true);setErro("");setDados(null);
+    withLoading(()=>buscarProdutoAdmin(id),"Carregando cadastro do produto...").then(r=>{
+      if(!ativo)return;
+      if(!r?.produto||!r?.familia)throw new Error("Produto ou família não encontrada.");
+      setProduto(r.produto);setFamilia(r.familia);setDados(montarDados(r.produto));setGaleria(r.produto.images||[]);setCapaNova(null);setExtras([]);
+    }).catch(e=>{if(ativo)setErro(e.message);}).finally(()=>{if(ativo)setCarregando(false);});
+    return()=>{ativo=false;};
+  },[id,revisao,withLoading]);
+  useEffect(()=>{
+    if(!capaNova){setPreview("");return;}
+    const url=URL.createObjectURL(capaNova);setPreview(url);return()=>URL.revokeObjectURL(url);
+  },[capaNova]);
+  const mudar=e=>{const {name,value,checked,type}=e.target;setDados(a=>({...a,[name]:type==="checkbox"?checked:value}));};
+  const escolherCapa=e=>{try{const arq=e.target.files?.[0];if(arq){validarImagemProduto(arq);setCapaNova(arq);setErro("");}}catch(e){setErro(e.message);}};
+  const escolherExtras=e=>{try{const arqs=Array.from(e.target.files||[]);arqs.forEach(validarImagemProduto);
+    if(galeria.length+extras.length+arqs.length>50)throw new Error("Limite de 50 imagens adicionais.");
+    setExtras(a=>[...a,...arqs]);setErro("");
+  }catch(e){setErro(e.message);}finally{e.target.value="";}};
+  const salvar=async e=>{
+    e.preventDefault();if(travado.current)return;
+    if(!dados.name.trim()||!/^\d+(\.\d{1,2})?$/.test(dados.price)||Number(dados.price)<=0){setErro("Confira nome e preço.");return;}
+    if(!familia.imagens_compartilhadas&&!produto.image&&!capaNova){setErro("Selecione uma capa.");return;}
+    travado.current=true;setOcupado(true);setErro("");
+    try{
+      if(!await confirm({titulo:"Salvar cadastro?",mensagem:`Alterar ${produto.sku} · ${dados.name}? O estoque não será alterado.`,textoConfirmar:"Salvar",textoCancelar:"Voltar"}))return;
+      await withLoading(()=>editarProdutoAdmin({produto,familia,dados:{...dados,price:Number(dados.price)},capaNova,galeria,extras}),"Salvando cadastro e imagens...");
+      await alert({tipo:"sucesso",titulo:"Cadastro atualizado",mensagem:`Produto ${produto.sku} atualizado com sucesso.`});
+      navigate("/",{replace:true});
+    }catch(e){setErro(e.message||"Não foi possível salvar. Reabra o cadastro para conferir antes de repetir.");}
+    finally{travado.current=false;setOcupado(false);}
+  };
+  if(carregando)return null;
+  if(!dados)return <main className="p-5"><p role="alert" className="text-red-600">{erro}</p><Link to="/">Voltar</Link></main>;
+  const imagem=preview||urlImagemProduto(familia.imagens_compartilhadas?familia.image:produto.image);
+  const textField=(name,label,required=false)=><label key={name} className="block text-sm">{label}{required?" *":""}<input className={campo} name={name} value={dados[name]} onChange={mudar} required={required} maxLength={150}/></label>;
+  return (
+    <main className="max-w-5xl mx-auto p-4 space-y-4">
+      <div className="flex flex-wrap gap-2 justify-between items-center"><h1 className="text-2xl font-bold">Editar cadastro</h1><button type="button" className="border border-slate-300 rounded-lg p-2 text-sm" disabled={ocupado} onClick={()=>setRevisao(a=>a+1)}>Recarregar cadastro</button></div>
+      <form onSubmit={salvar} className="space-y-4">
+        <fieldset disabled={ocupado} className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {[["SKU",produto.sku],["Família",familia.nome],["Estoque disponível",produto.stock]].map(([l,v])=><div key={l} className="p-3 border border-slate-200 rounded-lg"><p className="text-xs text-slate-500">{l}</p><p className="font-medium">{v}</p></div>)}
+          </div>
+          <p className="text-xs text-slate-500">SKU e família permanecem vinculados; quantidade é alterada somente pela gestão de estoque.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {textField("name","Nome do produto",true)}
+            <label className="text-sm">Preço (R$) *<input name="price" type="number" className={campo} min="0.01" step="0.01" required value={dados.price} onChange={mudar}/></label>
+            <label className="text-sm">Gênero *<select name="gender" required className={campo} value={dados.gender} onChange={mudar}>{["Unissex","Masculino","Feminino"].map(g=><option key={g}>{g}</option>)}</select></label>
+            {textField("color","Cor",familia.varia_cor===true)}
+            {(familia.category==="Acessórios"||familia.varia_tamanho||dados.tamanho)&&textField("tamanho","Tamanho",familia.varia_tamanho===true)}
+            {(familia.category==="Relógios"||familia.varia_material_caixa||dados.caseMaterial)&&textField("caseMaterial","Material da caixa",familia.varia_material_caixa===true)}
+            {(familia.category==="Relógios"||familia.varia_material_pulseira||dados.strapMaterial)&&textField("strapMaterial","Material da pulseira",familia.varia_material_pulseira===true)}
+            {(familia.category==="Acessórios"||dados.material)&&textField("material","Material")}
+            {(familia.category==="Acessórios"||dados.banho)&&textField("banho","Banho")}
+          </div>
+          <label className="block text-sm">Descrição<textarea name="description" rows={4} maxLength={5000} className={campo} value={dados.description} onChange={mudar}/></label>
+          <label className="flex gap-2 items-center"><input type="checkbox" name="active" checked={dados.active} onChange={mudar}/> Produto ativo na loja</label>
+        </fieldset>
+        <fieldset disabled={ocupado} className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4">
+          <h2 className="text-lg font-bold">Imagens</h2>
+          {imagem&&<img src={imagem} alt="Capa do produto" className="w-40 aspect-[4/3] rounded-lg object-contain"/>}
+          {familia.imagens_compartilhadas?<p className="text-sm text-slate-500">Imagens compartilhadas e gerenciadas pela família.</p>:<>
+            <label className="block text-sm">Substituir capa<input type="file" accept="image/jpeg,image/png,image/webp" onChange={escolherCapa} className={campo}/></label>
+            {capaNova&&<button type="button" className="underline text-sm" onClick={()=>setCapaNova(null)}>Manter capa anterior</button>}
+            <div className="flex flex-wrap gap-2">{galeria.map((path,i)=><div key={i} className="border border-slate-200 rounded-lg p-2">
+              <img src={urlImagemProduto(path)} alt={`Imagem ${i+2}`} className="w-24 h-20 object-contain"/>
+              <button type="button" className="text-red-600 text-xs" onClick={()=>setGaleria(a=>a.filter((_,j)=>j!==i))}>Remover</button>
+            </div>)}</div>
+            <label className="block text-sm">Adicionar imagens<input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={escolherExtras} className={campo}/></label>
+            {extras.map((f,i)=><div key={i} className="flex gap-2 items-center text-sm"><span className="break-all">{f.name}</span><button type="button" className="text-red-600" onClick={()=>setExtras(a=>a.filter((_,j)=>j!==i))}>Remover</button></div>)}
+          </>}
+        </fieldset>
+        {erro&&<p role="alert" className="text-red-600">{erro}</p>}
+        <div className="flex gap-2 justify-end"><button type="button" disabled={ocupado} onClick={()=>navigate("/")} className="rounded-lg border border-slate-300 px-4 py-2">Cancelar</button><button type="submit" disabled={ocupado} className="rounded-lg bg-green-700 text-white px-4 py-2 disabled:opacity-50">Salvar alterações</button></div>
+      </form>
+    </main>
+  );
+};
+export default EditarProdutoPage;
+
+
+======================================================================
 ARQUIVO: src\pages\CadastroEstoque\Cadastro\FamilyForm.jsx
 ======================================================================
+
 
 import { useState, useRef } from "react";
 
@@ -4744,7 +5447,7 @@ const estadoInicial = {
 
 const tiposProduto = {
   Relógios: ["Analógico", "Digital", "Híbrido"],
-  Semijoias: [
+  Acessórios: [
     "Anel",
     "Colar",
     "Pulseira",
@@ -4964,7 +5667,7 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
 
               <option value="Relógios">Relógios</option>
 
-              <option value="Semijoias">Semijoias</option>
+              <option value="Acessórios">Acessórios</option>
             </select>
           </div>
 
@@ -5020,9 +5723,9 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
             <span className="font-medium">Cor</span>
           </label>
 
-          {/* TAMANHO - SOMENTE SEMIJOIAS */}
+          {/* TAMANHO - SOMENTE ACESSÓRIOS */}
 
-          {familia.category === "Semijoias" && (
+          {familia.category === "Acessórios" && (
             <label className="flex items-center gap-3 cursor-pointer">
               <input
                 type="checkbox"
@@ -5596,7 +6299,6 @@ const estadoInicial = {
   material: "",
   banho: "",
   tamanho: "",
-  stock: "",
   active: true,
 };
 
@@ -5785,13 +6487,6 @@ const ProductForm = ({ onSave }) => {
       return;
     }
 
-    const estoque = Number(produto.stock);
-
-    if (produto.stock === "" || !Number.isInteger(estoque) || estoque < 0) {
-      alert("O estoque deve ser um número inteiro maior ou igual a zero.");
-      return;
-    }
-
     const preco = Number(produto.price);
 
     if (
@@ -5820,7 +6515,7 @@ const ProductForm = ({ onSave }) => {
       feminine: produto.gender === "Feminino",
 
       price: preco,
-      stock: estoque,
+      stock: 0,
 
       caseMaterial:
         familiaSelecionada.category === "Relógios"
@@ -5833,12 +6528,12 @@ const ProductForm = ({ onSave }) => {
           : null,
 
       material:
-        familiaSelecionada.category === "Semijoias" ? produto.material : null,
+        familiaSelecionada.category === "Acessórios" ? produto.material : null,
 
-      banho: familiaSelecionada.category === "Semijoias" ? produto.banho : null,
+      banho: familiaSelecionada.category === "Acessórios" ? produto.banho : null,
 
       tamanho:
-        familiaSelecionada.category === "Semijoias" ? produto.tamanho : null,
+        familiaSelecionada.category === "Acessórios" ? produto.tamanho : null,
 
       image: imagensCompartilhadas ? null : imagemCapa,
       images: imagensCompartilhadas ? [] : imagensExtras,
@@ -5982,9 +6677,9 @@ const ProductForm = ({ onSave }) => {
                 />
               </div>
 
-              {/* TAMANHO - SEMIJOIAS */}
+              {/* TAMANHO - ACESSÓRIOS */}
 
-              {familiaSelecionada.category === "Semijoias" && (
+              {familiaSelecionada.category === "Acessórios" && (
                 <div>
                   <label className={labelClass}>
                     Tamanho / comprimento
@@ -6040,9 +6735,9 @@ const ProductForm = ({ onSave }) => {
                 </>
               )}
 
-              {/* SEMIJOIAS */}
+              {/* ACESSÓRIOS */}
 
-              {familiaSelecionada.category === "Semijoias" && (
+              {familiaSelecionada.category === "Acessórios" && (
                 <>
                   <div>
                     <label className={labelClass}>Material</label>
@@ -6119,19 +6814,9 @@ const ProductForm = ({ onSave }) => {
                 />
               </div>
 
-              <div>
-                <label className={labelClass}>Estoque</label>
-
-                <input
-                  type="number"
-                  name="stock"
-                  min="0"
-                  step="1"
-                  value={produto.stock}
-                  onChange={atualizarCampo}
-                  className={inputClass}
-                  required
-                />
+              <div className="rounded-lg border border-slate-300 p-3 text-sm">
+                <p className="font-semibold">Estoque inicial: 0</p>
+                <p className="text-slate-500">Registre as mercadorias pela entrada de NF na Gestão de estoque.</p>
               </div>
 
               <div className="flex items-center gap-3">
@@ -6492,14 +7177,584 @@ export default ProductVariations;
 
 
 ======================================================================
+ARQUIVO: src\pages\CadastroEstoque\Estoque\EstoqueHistorico.jsx
+======================================================================
+
+import { useState } from "react";
+import { dataBR, moeda, TIPOS_ESTOQUE } from "../../../services/estoqueService";
+
+const EstoqueHistorico = ({ documentos }) => {
+  const [filtro,setFiltro] = useState("todos");
+  const [busca,setBusca] = useState("");
+  const termo = busca.toLowerCase().trim();
+  const lista = documentos.filter((d) =>
+    (filtro==="todos" || d.tipo===filtro) &&
+    (!termo || [d.id,d.numero_nf,d.fornecedor_nome,d.pedido_id,d.motivo,...(d.itens||[]).map((i)=>`${i.sku} ${i.nome}`)]
+      .some((valor)=>String(valor??"").toLowerCase().includes(termo))));
+  return (
+    <section className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <input value={busca} onChange={(e)=>setBusca(e.target.value)} placeholder="Buscar NF, SKU ou pedido"
+          aria-label="Buscar documentos" className="flex-1 rounded-lg border border-slate-300 bg-white p-2"/>
+        <select value={filtro} onChange={(e)=>setFiltro(e.target.value)} aria-label="Tipo de movimento"
+          className="rounded-lg border border-slate-300 bg-white p-2">
+          <option value="todos">Todos os movimentos</option>
+          {Object.entries(TIPOS_ESTOQUE).map(([id,nome])=><option key={id} value={id}>{nome}</option>)}
+        </select>
+      </div>
+      {!lista.length && <p className="text-sm text-slate-500">Nenhum documento encontrado.</p>}
+      {lista.map((d)=>{
+        const linhas=d.itens||[];
+        const total=linhas.reduce((a,i)=>a+Number(i.valor_conhecido||0),0);
+        const incompleto=linhas.some((i)=>Number(i.quantidade_sem_custo)>0);
+        return (
+          <details key={d.id} className="rounded-xl border border-slate-200 bg-white p-4">
+            <summary className="cursor-pointer">
+              <span className="font-semibold">{TIPOS_ESTOQUE[d.tipo]||d.tipo} · Doc. #{d.id}</span>
+              <span className="ml-2 text-sm text-slate-500">{dataBR(d.data_movimento)}</span>
+              {d.numero_nf && <span className="ml-2 text-sm">NF {d.numero_nf}/{d.serie_nf}</span>}
+              {d.pedido_id && <span className="ml-2 text-sm">Pedido #{d.pedido_id}</span>}
+              {d.ambiente==="simulado" && <span className="ml-2 text-xs text-amber-700">Registro anterior · fora do financeiro</span>}
+              <div className="flex justify-between gap-2 mt-1 text-sm">
+                <span>{d.fornecedor_nome||d.motivo||d.operador_nome}</span>
+                <span className="font-semibold">{moeda(total)}{incompleto?" (parcial)":""}</span>
+              </div>
+            </summary>
+            <div className="mt-3 space-y-2 text-sm border-t border-slate-200 pt-3">
+              <p>Responsável: {d.operador_nome||"Sistema"} · Registro: {new Date(d.criado_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</p>
+              {d.numero_nf && <p>Fornecedor: {d.fornecedor_nome} · {d.fornecedor_doc} · Emissão: {dataBR(d.data_nf)}</p>}
+              {d.chave_nfe && <p className="break-all">Chave: {d.chave_nfe}</p>}
+              {d.condicao_pagamento && <p>Condição: {{a_vista:"À vista",a_prazo:"A prazo",nao_informado:"Não informado"}[d.condicao_pagamento]}</p>}
+              {d.vencimento && <p>Vencimento: {dataBR(d.vencimento)}</p>}
+              {d.motivo && <p>Motivo: {d.motivo}</p>}
+              {d.observacao && <p className="break-words">Observações: {d.observacao}</p>}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead><tr>{["Material","Qtd.","Movimento","Saldo anterior → final","Custo total"].map((n)=><th key={n} className="p-2 whitespace-nowrap">{n}</th>)}</tr></thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {linhas.map((i)=><tr key={i.id}>
+                      <td className="p-2"><strong>{i.sku}</strong><p className="text-xs text-slate-500">{i.nome}</p></td>
+                      <td className="p-2">{i.quantidade}</td>
+                      <td className="p-2 whitespace-nowrap">{Number(i.variacao_disponivel)>0?"+":""}{i.variacao_disponivel}</td>
+                      <td className="p-2 whitespace-nowrap">{i.saldo_anterior} → {i.saldo_posterior}</td>
+                      <td className="p-2 whitespace-nowrap">{i.valor_total==null?"Sem custo completo":moeda(i.valor_total)}</td>
+                    </tr>)}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </details>
+        );
+      })}
+      <p className="text-xs text-slate-500">Exibindo até os 100 documentos mais recentes.</p>
+    </section>
+  );
+};
+
+export default EstoqueHistorico;
+
+
+======================================================================
+ARQUIVO: src\pages\CadastroEstoque\Estoque\EstoqueMovimentoForm.jsx
+======================================================================
+
+import { useRef, useState } from "react";
+import MaterialSearchSelect from "./MaterialSearchSelect";
+import { FORMAS_PAGAMENTO } from "../../../services/financeiroService";
+import { useLoading } from "../../../contexts/LoadingContext";
+import { useAlert } from "../../../contexts/AlertContext";
+import {
+  dataLocal, moeda, MOTIVOS_SAIDA, novaRequisicaoEstoque, registrarMovimentacaoEstoque,
+} from "../../../services/estoqueService";
+
+const campo = "mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm";
+const label = "block text-sm font-medium";
+const linhaInicial = (key) => ({ key, produto_id: "", quantidade: "1", custo_unitario: "" });
+
+const EstoqueMovimentoForm = ({ tipo, posicao, onSalvo, onCancelar }) => {
+  const entrada = tipo === "entrada_nf";
+  const { confirm } = useAlert();
+  const { withLoading } = useLoading();
+  const ambiente = "real";
+  const [dados, setDados] = useState({
+    data_movimento: dataLocal(), data_nf: dataLocal(), numero_nf: "", serie_nf: "1",
+    fornecedor_nome: "", fornecedor_doc: "", chave_nfe: "",
+    condicao_pagamento: "a_vista", forma_pagamento: "pix", vencimento: "", motivo: "", observacao: "",
+  });
+  const [itens, setItens] = useState([linhaInicial(1)]);
+  const [requisicao] = useState(novaRequisicaoEstoque);
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState("");
+  const bloqueio = useRef(false);
+  const proximaLinha = useRef(2);
+
+  const permitido = posicao.real_habilitado;
+  const produtos = posicao.produtos;
+  const produto = (id) => produtos.find((p) => String(p.id) === id);
+  const alterar = (e) => {
+    const { name, value } = e.target;
+    setDados((a) => ({ ...a, [name]: value, ...(name === "condicao_pagamento" && value !== "a_prazo" ? { vencimento: "" } : {}) }));
+  };
+  const alterarItem = (key, campo, valor) => setItens((a) => a.map((i) => i.key === key ? { ...i, [campo]: valor } : i));
+  const custoLinha = (i) => entrada
+    ? (i.custo_unitario === "" ? null : Number(i.custo_unitario))
+    : produto(i.produto_id)?.custo_medio ?? null;
+  const totalLinha = (i) => custoLinha(i) == null || !Number.isFinite(Number(i.quantidade))
+    ? null : Number(i.quantidade) * Number(custoLinha(i));
+  const total = itens.reduce((s,i) => s + (totalLinha(i) ?? 0),0);
+
+  const salvar = async (e) => {
+    e.preventDefault();
+    if (bloqueio.current || !permitido) return;
+    if (itens.some((i) => !i.produto_id || !Number.isInteger(Number(i.quantidade)) || Number(i.quantidade) < 1)) {
+      setErro("Selecione todos os materiais e informe quantidades válidas."); return;
+    }
+    if (entrada && itens.some((i) => i.custo_unitario === "" || Number(i.custo_unitario) < 0)) {
+      setErro("Informe o custo unitário de todos os materiais."); return;
+    }
+    if (!entrada && itens.some((i) => {
+      const p = produto(i.produto_id);
+      return !p || Number(i.quantidade) > Number(p.disponivel) || Number(p.sem_custo) > 0 || p.custo_medio == null;
+    })) {
+      setErro("Não há saldo avaliado suficiente para uma das linhas. Atualize a posição."); return;
+    }
+
+    bloqueio.current = true; setOcupado(true); setErro("");
+    try {
+      const confirmado = await confirm({
+        titulo: entrada ? "Registrar entrada da NF?" : "Confirmar saída de estoque?",
+        mensagem: entrada
+          ? `Registrar ${itens.length} material(is), total ${moeda(total)}. Esta entrada aumenta o estoque e registra a despesa.`
+          : `Motivo: ${dados.motivo}. Custo estimado ${moeda(total)}. Esta saída reduz o estoque e registra a perda.`,
+        textoConfirmar: "Confirmar", textoCancelar: "Voltar",
+      });
+      if (!confirmado) return;
+      const id = await withLoading(() => registrarMovimentacaoEstoque({ requisicao, tipo, ambiente, dados, itens }), entrada ? "Registrando entrada e despesa..." : "Registrando saída e despesa...");
+      onSalvo(id);
+    } catch (error) {
+      setErro(error.message || "Não foi possível registrar o documento. Confira o histórico antes de repetir.");
+    } finally {
+      bloqueio.current=false; setOcupado(false);
+    }
+  };
+
+  return (
+    <form onSubmit={salvar} className="space-y-4">
+      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-xl font-bold text-slate-900">{entrada ? "Entrada por nota fiscal" : "Saída de mercadorias"}</h2>
+        </div>
+        {!permitido && <p role="alert" className="text-red-600 text-sm">Movimentações desativadas.</p>}
+        <fieldset disabled={ocupado} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {entrada && (
+            <>
+              <label className={label}>Número da NF *
+                <input name="numero_nf" inputMode="numeric" pattern="[0-9]{1,15}" required maxLength={15}
+                  value={dados.numero_nf} onChange={alterar} className={campo} placeholder="000125"/>
+              </label>
+              <label className={label}>Série *
+                <input name="serie_nf" inputMode="numeric" pattern="[0-9]{1,3}" required maxLength={3}
+                  value={dados.serie_nf} onChange={alterar} className={campo}/>
+              </label>
+              <label className={label}>Data de emissão *
+                <input type="date" name="data_nf" value={dados.data_nf} max={dados.data_movimento} required onChange={alterar} className={campo}/>
+              </label>
+              <label className={label}>Fornecedor *
+                <input name="fornecedor_nome" required maxLength={150} value={dados.fornecedor_nome} onChange={alterar} className={campo}/>
+              </label>
+              <label className={label}>CNPJ / CPF do fornecedor *
+                <input name="fornecedor_doc" inputMode="numeric" required maxLength={18} value={dados.fornecedor_doc} onChange={alterar} className={campo}/>
+              </label>
+              <label className={label}>Chave NF-e (opcional)
+                <input name="chave_nfe" inputMode="numeric" pattern="[0-9]{44}" maxLength={44} value={dados.chave_nfe} onChange={alterar} className={campo}/>
+              </label>
+            </>
+          )}
+          <label className={label}>{entrada ? "Data de entrada *" : "Data da saída *"}
+            <input name="data_movimento" type="date" required value={dados.data_movimento} max={dataLocal()} onChange={alterar} className={campo}/>
+          </label>
+          {entrada ? (
+            <>
+              <label className={label}>Condição de pagamento
+                <select name="condicao_pagamento" value={dados.condicao_pagamento} onChange={alterar} className={campo}>
+                  <option value="a_vista">À vista</option>
+                  <option value="a_prazo">A prazo</option>
+                </select>
+              </label>
+              <label className={label}>Forma de pagamento *
+                <select name="forma_pagamento" value={dados.forma_pagamento} onChange={alterar} required className={campo}>
+                  {Object.entries(FORMAS_PAGAMENTO).map(([id,nome]) => <option key={id} value={id}>{nome}</option>)}
+                </select>
+              </label>
+              {dados.condicao_pagamento === "a_prazo" && (
+                <label className={label}>Vencimento *
+                  <input name="vencimento" type="date" min={dados.data_nf} required value={dados.vencimento} onChange={alterar} className={campo}/>
+                </label>
+              )}
+            </>
+          ) : (
+            <label className={label}>Motivo da saída *
+              <select name="motivo" required value={dados.motivo} onChange={alterar} className={campo}>
+                <option value="">Selecione</option>
+                {MOTIVOS_SAIDA.map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            </label>
+          )}
+          <label className={`${label} sm:col-span-2 lg:col-span-3`}>Observações
+            <textarea name="observacao" rows={2} maxLength={500} value={dados.observacao} onChange={alterar} className={campo}/>
+          </label>
+        </fieldset>
+      </section>
+      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-3">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <h2 className="text-xl font-bold text-slate-900">Materiais</h2>
+          <button type="button" disabled={ocupado || itens.length>=100}
+            onClick={() => setItens((a) => [...a, linhaInicial(proximaLinha.current++)])}
+            className="rounded-lg bg-slate-950 text-white px-4 py-2 disabled:opacity-50">+ Adicionar material</button>
+        </div>
+        {itens.map((i,index) => {
+          const p = produto(i.produto_id);
+          return (
+            <fieldset key={i.key} disabled={ocupado} className="rounded-lg border border-slate-200 p-3 grid grid-cols-2 md:grid-cols-12 gap-3 items-end">
+              <MaterialSearchSelect
+                className="col-span-2 md:col-span-5"
+                label={`Material ${index+1} *`}
+                produtos={produtos}
+                value={i.produto_id}
+                onChange={(id) => alterarItem(i.key,"produto_id",id)}
+                disabled={ocupado}
+                motivoIndisponivel={(prod) => {
+                  if (itens.some((outro) => outro.key!==i.key && outro.produto_id===String(prod.id))) return "Já selecionado";
+                  if (!entrada && Number(prod.disponivel)<=0) return "Sem saldo";
+                  if (!entrada && (Number(prod.sem_custo)>0 || prod.custo_medio==null)) return "Sem custo avaliado";
+                  return "";
+                }}
+              />
+              <label className={`${label} md:col-span-2`}>Quantidade *
+                <input type="number" required min="1" max={entrada ? 1000000 : Math.min(1000000, p?.disponivel ?? 1000000)}
+                  step="1" value={i.quantidade} onChange={(e) => alterarItem(i.key,"quantidade",e.target.value)} className={campo}/>
+              </label>
+              {entrada ? (
+                <label className={`${label} md:col-span-2`}>Custo un. (R$) *
+                  <input type="number" min="0" max="99999999.9999" step="0.0001" required
+                    value={i.custo_unitario} onChange={(e) => alterarItem(i.key,"custo_unitario",e.target.value)} className={campo}/>
+                </label>
+              ) : (
+                <div className="md:col-span-2"><p className="text-sm">Custo médio</p><p className="font-medium py-2.5">{moeda(custoLinha(i))}</p></div>
+              )}
+              <div className="md:col-span-2"><p className="text-sm">Total</p><p className="font-semibold py-2.5 break-all">{moeda(totalLinha(i))}</p></div>
+              <button type="button" disabled={ocupado || itens.length===1} onClick={() => setItens((a) => a.filter((l) => l.key!==i.key))}
+                className="md:col-span-1 rounded-lg border border-red-500 text-red-600 px-2 py-2 disabled:opacity-40" aria-label={`Remover material ${index+1}`}>
+                Remover
+              </button>
+            </fieldset>
+          );
+        })}
+        {!entrada && <p className="text-xs text-slate-500">A baixa gera uma despesa de perda pelo custo médio, sem novo desembolso. O custo final é recalculado no banco.</p>}
+        {entrada && <p className="text-xs text-slate-500">{dados.condicao_pagamento === "a_vista" ? "À vista: confirme apenas se a NF já foi paga. A despesa será registrada na data de entrada." : "A prazo: a despesa será programada para o vencimento informado."}</p>}
+        {erro && <p role="alert" className="text-sm text-red-600">{erro}</p>}
+        <div className="border-t border-slate-200 pt-4 flex flex-wrap items-center justify-between gap-3">
+          <div><p className="text-sm">{entrada ? "Total dos materiais" : "Custo estimado da baixa"}</p><p className="text-2xl font-bold">{moeda(total)}</p></div>
+          <div className="flex gap-2 flex-wrap">
+            <button type="button" disabled={ocupado} onClick={onCancelar} className="rounded-lg border border-slate-300 px-4 py-3">Voltar</button>
+            <button type="submit" disabled={ocupado || !permitido}
+              className={`rounded-lg px-5 py-3 font-semibold text-white disabled:opacity-50 ${entrada ? "bg-green-700" : "bg-red-700"}`}>
+              {ocupado ? "Registrando..." : entrada ? "Confirmar entrada" : "Confirmar saída"}
+            </button>
+          </div>
+        </div>
+      </section>
+    </form>
+  );
+};
+
+export default EstoqueMovimentoForm;
+
+
+======================================================================
 ARQUIVO: src\pages\CadastroEstoque\Estoque\EstoquePage.jsx
 ======================================================================
 
+import { useLoading } from "../../../contexts/LoadingContext";
+import { useEffect, useMemo, useState } from "react";
+import { listarPosicaoEstoque, listarDocumentosEstoque, moeda } from "../../../services/estoqueService";
+import EstoqueMovimentoForm from "./EstoqueMovimentoForm";
+import EstoqueHistorico from "./EstoqueHistorico";
+
+const EstoquePage = () => {
+  const { withLoading } = useLoading();
+  const [aba,setAba]=useState("posicao");
+  const [revisao,setRevisao]=useState(0);
+  const [estado,setEstado]=useState({posicao:null,documentos:[],carregando:true,erro:""});
+  const [mensagem,setMensagem]=useState("");
+  const [busca,setBusca]=useState("");
+  const [baixo,setBaixo]=useState(false);
+
+  useEffect(()=>{
+    let ativo=true;
+    setEstado((a)=>({...a,carregando:true,erro:""}));
+    withLoading(() => Promise.all([listarPosicaoEstoque(),listarDocumentosEstoque()]),"Consultando estoque...").then(([posicao,documentos])=>{
+      if(ativo)setEstado({posicao,documentos,carregando:false,erro:""});
+    }).catch((error)=>{
+      if(ativo)setEstado((a)=>({...a,carregando:false,erro:error.message||"Falha ao consultar estoque."}));
+    });
+    return ()=>{ativo=false;};
+  },[revisao,withLoading]);
+
+  const produtos=estado.posicao?.produtos||[];
+  const lista=useMemo(()=>{
+    const termo=busca.trim().toLowerCase();
+    return produtos.filter((p)=>(!baixo||Number(p.disponivel)<=3) &&
+      (!termo||`${p.sku||""} ${p.nome}`.toLowerCase().includes(termo)));
+  },[produtos,busca,baixo]);
+  const soma=(campo)=>produtos.reduce((a,p)=>a+Number(p[campo]||0),0);
+  const semCusto=soma("sem_custo")+soma("reservado_sem_custo");
+  const totalCusto=soma("valor_conhecido")+soma("valor_reservado");
+  const onSalvo=(id)=>{
+    setMensagem(`Documento #${id} registrado com sucesso.`);
+    setAba("historico");setRevisao((a)=>a+1);
+  };
+  const navegacao=[["posicao","Posição de estoque"],["entrada_nf","Entrada NF"],["saida_manual","Saída"],["historico","Histórico"]];
+  const mudarAba=(destino)=>{setAba(destino);setMensagem("");};
+  const formulario=aba==="entrada_nf"||aba==="saida_manual";
+
+  return (
+    <main className="min-h-dvh bg-slate-50 px-3 py-5 sm:px-5">
+      <section className="max-w-7xl mx-auto space-y-4">
+        <div className="flex flex-wrap justify-between items-center gap-3">
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">Gestão de estoque</h1>
+          {!formulario && <button type="button" disabled={estado.carregando} onClick={()=>setRevisao((v)=>v+1)}
+            className="rounded-lg border border-slate-300 px-4 py-2 disabled:opacity-50">Atualizar</button>}
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+          {[
+            ["SKUs",produtos.length],["Disponíveis",soma("disponivel")],["Reservados",soma("reservado")],
+            [semCusto?"Custo conhecido (parcial)":"Custo disponível + reservado",moeda(totalCusto)],
+          ].map(([nome,valor])=>(
+            <div key={nome} className="rounded-xl border border-slate-200 bg-white p-3">
+              <p className="text-sm text-slate-500">{nome}</p>
+              <p className="text-lg sm:text-xl font-bold text-slate-900">{estado.carregando||estado.erro?"—":valor}</p>
+            </div>
+          ))}
+        </div>
+        {semCusto>0 && <p className="rounded-lg border border-amber-500/40 p-3 text-sm text-amber-700">
+          Há {semCusto} unidades antigas sem custo informado. Não use esses saldos para testar baixas com custo. Cadastre um SKU de teste novo ou utilize um SKU zerado.
+        </p>}
+        <nav className="grid grid-cols-2 sm:grid-cols-4 gap-2" aria-label="Gestão de estoque">
+          {navegacao.map(([id,titulo])=>(
+            <button key={id} type="button" aria-pressed={aba===id} disabled={formulario&&aba!==id}
+              onClick={()=>mudarAba(id)} className={`rounded-lg px-3 py-3 text-sm font-semibold disabled:opacity-50 ${aba===id?"bg-slate-950 text-white":"border border-slate-300 bg-white text-slate-900"}`}>
+              {titulo}
+            </button>
+          ))}
+        </nav>
+        {mensagem && <p role="status" className="font-semibold text-green-700">{mensagem}</p>}
+        {estado.erro ? <p role="alert" className="text-red-600">{estado.erro}</p> : estado.carregando ? <p role="status">Carregando estoque...</p> : (
+          <>
+            {aba==="posicao" && (
+              <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <input value={busca} onChange={(e)=>setBusca(e.target.value)} placeholder="Pesquisar SKU ou material"
+                    aria-label="Pesquisar material" className="flex-1 rounded-lg border border-slate-300 bg-white p-2"/>
+                  <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={baixo} onChange={(e)=>setBaixo(e.target.checked)}/>Estoque baixo (até 3)</label>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead><tr>{["SKU / Material","Disponível","Reservado","Custo médio","Custo disponível","Preço de venda"].map((n)=><th key={n} className="p-2 whitespace-nowrap">{n}</th>)}</tr></thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {lista.map((p)=><tr key={p.id}>
+                        <td className="p-2"><strong>{p.sku||`#${p.id}`}</strong><p className="text-xs text-slate-500">{p.nome}{!p.ativo?" · Inativo":""}</p></td>
+                        <td className={`p-2 font-medium ${Number(p.disponivel)<=3?"text-amber-700":""}`}>{p.disponivel}</td>
+                        <td className="p-2">{p.reservado}</td>
+                        <td className="p-2 whitespace-nowrap">{p.custo_medio==null?(Number(p.sem_custo)>0?"Pendente":"—"):moeda(p.custo_medio)}</td>
+                        <td className="p-2 whitespace-nowrap">{moeda(p.valor_conhecido)}{Number(p.sem_custo)>0?" (parcial)":""}</td>
+                        <td className="p-2 whitespace-nowrap">{moeda(p.preco_venda)}</td>
+                      </tr>)}
+                    </tbody>
+                  </table>
+                </div>
+                {!lista.length&&<p className="text-sm text-slate-500">Nenhum material encontrado.</p>}
+              </section>
+            )}
+            {formulario && <EstoqueMovimentoForm key={aba} tipo={aba} posicao={estado.posicao} onSalvo={onSalvo} onCancelar={()=>mudarAba("posicao")}/>}
+            {aba==="historico"&&<EstoqueHistorico documentos={estado.documentos}/>}
+          </>
+        )}
+      </section>
+    </main>
+  );
+};
+
+export default EstoquePage;
+
+
+======================================================================
+ARQUIVO: src\pages\CadastroEstoque\Estoque\MaterialSearchSelect.jsx
+======================================================================
+
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { filtrarMateriais, rotuloMaterial } from "./pesquisaMaterial";
+
+const LIMITE = 60;
+
+const MaterialSearchSelect = ({ produtos, value, onChange, disabled, motivoIndisponivel, label, className = "" }) => {
+  const id = useId();
+  const raiz = useRef(null);
+  const entrada = useRef(null);
+  const listaRef = useRef(null);
+  const [aberto, setAberto] = useState(false);
+  const [busca, setBusca] = useState("");
+  const [ativo, setAtivo] = useState("");
+  const [acima, setAcima] = useState(false);
+
+  const selecionado = produtos.find((p) => String(p.id) === String(value));
+  const encontrados = useMemo(() => filtrarMateriais(produtos, busca), [produtos, busca]);
+  const visiveis = encontrados.slice(0, LIMITE);
+  const disponiveis = visiveis.filter((p) => !motivoIndisponivel(p));
+  const escolhido = disponiveis.find((p) => String(p.id) === ativo);
+  const destacado = escolhido || disponiveis.find((p) => String(p.id) === String(value)) || disponiveis[0];
+
+  const abrir = () => {
+    if (disabled || aberto) return;
+    const rect = entrada.current?.getBoundingClientRect();
+    if (rect) setAcima(window.innerHeight - rect.bottom < 260 && rect.top > window.innerHeight - rect.bottom);
+    if (selecionado) setBusca("");
+    setAtivo(String(value || ""));
+    setAberto(true);
+  };
+
+  const fechar = () => { setAberto(false); setAtivo(""); };
+
+  useEffect(() => {
+    if (!aberto) return;
+    const fora = (e) => { if (!raiz.current?.contains(e.target)) fechar(); };
+    document.addEventListener("pointerdown", fora);
+    return () => document.removeEventListener("pointerdown", fora);
+  }, [aberto]);
+
+  useEffect(() => {
+    if (disabled) setAberto(false);
+  }, [disabled]);
+
+  useEffect(() => {
+    if (!aberto || !ativo || !listaRef.current) return;
+    const el = document.getElementById(`${id}-opcao-${ativo}`);
+    if (!el || !listaRef.current.contains(el)) return;
+    const lista = listaRef.current;
+    const item = el.getBoundingClientRect();
+    const caixa = lista.getBoundingClientRect();
+    if (item.bottom > caixa.bottom) lista.scrollTop += item.bottom - caixa.bottom;
+    else if (item.top < caixa.top) lista.scrollTop -= caixa.top - item.top;
+  }, [aberto, ativo, id]);
+
+  const selecionar = (p) => {
+    if (disabled || !p || motivoIndisponivel(p)) return;
+    onChange(String(p.id));
+    setBusca("");
+    fechar();
+  };
+
+  const digitar = (e) => {
+    if (!aberto) abrir();
+    setBusca(e.target.value);
+    setAtivo("");
+    if (value) onChange("");
+  };
+
+  const teclado = (e) => {
+    if (e.key === "Escape" && aberto) { e.preventDefault(); fechar(); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!aberto) { abrir(); return; }
+      if (!disponiveis.length) return;
+      const atual = disponiveis.findIndex((p) => String(p.id) === String(destacado?.id));
+      const proximo = Math.max(0, Math.min(disponiveis.length - 1, atual + (e.key === "ArrowDown" ? 1 : -1)));
+      setAtivo(String(disponiveis[proximo].id));
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (!aberto) abrir();
+      else selecionar(destacado);
+    }
+  };
+
+  return (
+    <div ref={raiz} className={`min-w-0 ${className}`}
+      onBlur={(e) => { if (!raiz.current?.contains(e.relatedTarget)) fechar(); }}>
+      <label htmlFor={id} className="block text-sm font-medium">{label}</label>
+      <div className="relative mt-1">
+        <input ref={entrada} id={id} type="text" autoComplete="off" role="combobox"
+          aria-autocomplete="list" aria-expanded={aberto && !disabled} aria-controls={`${id}-lista`}
+          aria-activedescendant={aberto && destacado ? `${id}-opcao-${destacado.id}` : undefined}
+          aria-required="true" disabled={disabled}
+          value={aberto ? busca : selecionado ? rotuloMaterial(selecionado) : busca}
+          placeholder="Pesquisar nome, família ou código"
+          onFocus={abrir} onClick={abrir} onChange={digitar} onKeyDown={teclado}
+          className="block w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-3 pr-9 text-sm"/>
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true">⌕</span>
+        {aberto && !disabled && (
+          <div className={`absolute z-30 left-0 right-0 rounded-lg border border-slate-300 bg-white shadow-lg ${acima ? "bottom-full mb-1" : "top-full mt-1"}`}>
+            <div id={`${id}-lista`} role="listbox" aria-label="Materiais encontrados" ref={listaRef}
+              className="max-h-56 overflow-y-auto overscroll-contain rounded-lg">
+              {visiveis.map((p) => {
+                const motivo = motivoIndisponivel(p);
+                const destaque = String(destacado?.id) === String(p.id) && !motivo;
+                return (
+                  <button key={p.id} id={`${id}-opcao-${p.id}`} type="button" role="option" tabIndex={-1}
+                    aria-selected={String(value) === String(p.id)} disabled={!!motivo}
+                    onMouseDown={(e) => e.preventDefault()} onClick={() => selecionar(p)}
+                    onMouseEnter={() => { if (!motivo) setAtivo(String(p.id)); }}
+                    className={`block w-full text-left px-3 py-2 border-b border-slate-200 last:border-0 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed ${destaque ? "bg-blue-50" : ""}`}>
+                    <span className="block text-sm font-semibold break-words">{rotuloMaterial(p)}</span>
+                    <span className="block text-xs text-slate-500 break-words">
+                      {p.familia || "Sem família"} · {p.disponivel} disponíveis{!p.ativo ? " · Inativo" : ""}{motivo ? ` · ${motivo}` : ""}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {!encontrados.length && <p role="status" className="p-3 text-sm text-slate-500">Nenhum material encontrado.</p>}
+            {encontrados.length > LIMITE && <p className="border-t border-slate-200 p-2 text-xs text-slate-500">Exibindo {LIMITE} de {encontrados.length} materiais. Refine a pesquisa.</p>}
+          </div>
+        )}
+      </div>
+      {selecionado && <p className="mt-1 text-xs text-slate-500 break-words">{selecionado.familia ? `${selecionado.familia} · ` : ""}{selecionado.disponivel} disponíveis · {selecionado.reservado} reservados</p>}
+    </div>
+  );
+};
+
+export default MaterialSearchSelect;
+
+
+======================================================================
+ARQUIVO: src\pages\CadastroEstoque\Estoque\pesquisaMaterial.js
+======================================================================
+
+const normalizar = (valor) => String(valor ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+export const filtrarMateriais = (produtos, pesquisa) => {
+  const termos = normalizar(pesquisa).split(/\s+/).filter(Boolean);
+  if (!termos.length) return produtos;
+
+  return produtos.filter((p) => {
+    const sku = normalizar(p.sku);
+    const texto = normalizar([p.sku, p.nome, p.familia, p.id, `#${p.id}`].filter((v) => v != null).join(" "));
+    const codigo = sku.replace(/[^a-z0-9]/g, "");
+    return termos.every((termo) => {
+      const codigoBusca = termo.replace(/[^a-z0-9]/g, "");
+      return texto.includes(termo) || (codigoBusca.length > 0 && codigo.includes(codigoBusca));
+    });
+  });
+};
+
+export const rotuloMaterial = (p) => p ? `${p.sku || `#${p.id}`} · ${p.nome}` : "";
 
 
 ======================================================================
 ARQUIVO: src\pages\CheckoutPage\Checkout.jsx
 ======================================================================
+
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
@@ -6610,7 +7865,7 @@ const Checkout = () => {
 
   const { usuario, loadingAuth } = useAuthContext();
 
-  const { showLoading, hideLoading } = useLoading();
+  const { showLoading, hideLoading, withLoading } = useLoading();
 
   const loadingRef = useRef({
     showLoading,
@@ -6994,10 +8249,10 @@ const Checkout = () => {
         };
       }
 
-      const pedido = await criarPedido({
+      const pedido = await withLoading(() => criarPedido({
         ...dados,
         requisicaoId: tentativaRef.current.id,
-      });
+      }), "Registrando pedido...");
 
       if (usuarioAtualRef.current !== usuarioId) return;
 
@@ -10559,6 +11814,7 @@ export default ProductImageCarousel;
 ARQUIVO: src\pages\DetalheItensPage\ProductSpecifications.jsx
 ======================================================================
 
+
 const ProductSpecifications = ({ product }) => {
   const categoria = product.familia?.category || product.category;
 
@@ -10586,8 +11842,8 @@ const ProductSpecifications = ({ product }) => {
         ]
       : []),
 
-    // Semijoias
-    ...(categoria === "Semijoias"
+    // Acessórios
+    ...(categoria === "Acessórios"
       ? [
           {
             nome: "Material",
@@ -10832,210 +12088,282 @@ export default ProductVariantSelector;
 
 
 ======================================================================
+ARQUIVO: src\pages\Financeiro\DespesasProgramadas.jsx
+======================================================================
+
+import { useRef, useState } from "react";
+import { useLoading } from "../../contexts/LoadingContext";
+import { useAlert } from "../../contexts/AlertContext";
+import { confirmarDespesaProgramada, dataLocal } from "../../services/financeiroService";
+import { dataBR, moeda } from "../../services/estoqueService";
+
+const DespesasProgramadas = ({ contas, onAtualizar, permitido }) => {
+  const { confirm } = useAlert();
+  const { withLoading } = useLoading();
+  const [datas, setDatas] = useState({});
+  const [ocupado, setOcupado] = useState(null);
+  const [erro, setErro] = useState("");
+  const bloqueio = useRef(false);
+  const hoje = dataLocal();
+
+  const confirmar = async (conta) => {
+    if (bloqueio.current || !permitido) return;
+    const data = datas[conta.id] ?? hoje;
+    if (!data || data > hoje) { setErro("Informe uma data de pagamento válida."); return; }
+    bloqueio.current = true; setOcupado(conta.id); setErro("");
+    try {
+      if (!await confirm({titulo:"Confirmar pagamento da NF?",mensagem:`${conta.descricao} · ${moeda(conta.valor)} · pago em ${dataBR(data)}. Confirme somente se o fornecedor já recebeu.`,textoConfirmar:"Confirmar pagamento",textoCancelar:"Voltar"})) return;
+      await withLoading(() => confirmarDespesaProgramada(conta.id, data), "Confirmando pagamento...");
+      onAtualizar();
+    } catch (error) { setErro(error.message || "Não foi possível confirmar."); }
+    finally { bloqueio.current=false; setOcupado(null); }
+  };
+
+  return (
+    <section className="rounded-xl bg-white border border-slate-200 p-4 mb-6 space-y-3">
+      <div className="flex flex-wrap justify-between gap-2 items-center">
+        <h2 className="text-lg font-bold">Contas a pagar</h2>
+        <p className="font-bold text-amber-700">{moeda(contas.reduce((t,c)=>t+Number(c.valor),0))}</p>
+      </div>
+      <p className="text-xs text-slate-500">As despesas programadas entram automaticamente no extrato na data prevista. O caixa só considera os pagamentos confirmados.</p>
+      {!contas.length && <p className="text-sm text-slate-500">Nenhuma conta em aberto.</p>}
+      {contas.map((c)=><div key={c.id} className="rounded-lg border border-slate-200 p-3 flex flex-wrap justify-between gap-3 items-center">
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold break-words">{c.descricao}</p>
+          <p className="text-xs text-slate-500">Vencimento: {dataBR(c.data)} · <span className={c.data<=hoje?"text-amber-700":""}>{c.data<hoje?"Vencida":c.data===hoje?"Vence hoje":"Programada"}</span></p>
+          <p className="font-semibold">{moeda(c.valor)}</p>
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-xs">Data efetiva do pagamento
+            <input type="date" className="block mt-1 border border-slate-300 rounded-lg p-2" max={hoje} value={datas[c.id]??hoje}
+              disabled={!permitido||ocupado!==null} onChange={e=>setDatas(a=>({...a,[c.id]:e.target.value}))}/>
+          </label>
+          <button type="button" disabled={!permitido||ocupado!==null} onClick={()=>confirmar(c)} className="rounded-lg bg-green-700 text-white p-2 text-sm disabled:opacity-50">{ocupado===c.id?"Confirmando...":"Confirmar pago"}</button>
+        </div>
+      </div>)}
+      {erro && <p role="alert" className="text-red-600 text-sm">{erro}</p>}
+    </section>
+  );
+};
+export default DespesasProgramadas;
+
+
+======================================================================
 ARQUIVO: src\pages\Financeiro\FinanceiroPage.jsx
 ======================================================================
 
-import { useMemo, useState } from "react";
+import { useLoading } from "../../contexts/LoadingContext";
+import { useCallback, useEffect, useState } from "react";
 
+import DespesasProgramadas from "./DespesasProgramadas";
 import ResumoFinanceiro from "./ResumoFinanceiro";
 import GraficoFinanceiro from "./GraficoFinanceiro";
 import MovimentacoesFinanceiras from "./MovimentacoesFinanceiras";
 import LancamentoDespesa from "./LancamentoDespesa";
+import { listarCustosEstoqueFinanceiro, moeda } from "../../services/estoqueService";
+import {
+  dataLocal, obterConfiguracaoPagamentos, listarMovimentacoesFinanceiras,
+  registrarDespesaFinanceira,
+} from "../../services/financeiroService";
 
-const movimentacoesIniciais = [
-  {
-    id: 1,
-    data: "2026-12-02",
-    descricao: "Venda #1001",
-    categoria: "Vendas",
-    tipo: "Entrada",
-    valor: 459.8,
-    formaPagamento: "Pix",
-  },
-  {
-    id: 2,
-    data: "2026-12-03",
-    descricao: "Compra de embalagens",
-    categoria: "Embalagens",
-    tipo: "Saída",
-    valor: 85,
-    formaPagamento: "Pix",
-  },
-  {
-    id: 3,
-    data: "2026-12-05",
-    descricao: "Venda #1002",
-    categoria: "Vendas",
-    tipo: "Entrada",
-    valor: 229.9,
-    formaPagamento: "Cartão",
-  },
-  {
-    id: 4,
-    data: "2026-12-06",
-    descricao: "Transporte de mercadorias",
-    categoria: "Transporte",
-    tipo: "Saída",
-    valor: 45,
-    formaPagamento: "Dinheiro",
-  },
-  {
-    id: 5,
-    data: "2026-12-08",
-    descricao: "Venda #1003",
-    categoria: "Vendas",
-    tipo: "Entrada",
-    valor: 689.7,
-    formaPagamento: "Pix",
-  },
-  {
-    id: 6,
-    data: "2026-11-20",
-    descricao: "Venda #0998",
-    categoria: "Vendas",
-    tipo: "Entrada",
-    valor: 349.9,
-    formaPagamento: "Pix",
-  },
+const MESES = [
+  "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+  "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
 ];
 
 const FinanceiroPage = () => {
-  const [movimentacoes, setMovimentacoes] = useState(movimentacoesIniciais);
-
+  const { withLoading } = useLoading();
+  const [anoAtual, mesAtual] = dataLocal().split("-");
+  const [mes, setMes] = useState(String(Number(mesAtual)));
+  const [ano, setAno] = useState(anoAtual);
+  const ambiente = "real";
+  const [config, setConfig] = useState(null);
+  const [erroConfig, setErroConfig] = useState("");
+  const [versaoConfig, setVersaoConfig] = useState(0);
+  const [revisao, setRevisao] = useState(0);
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
+  const [mensagem, setMensagem] = useState("");
+  const [extrato, setExtrato] = useState({
+    chave: null, carregando: true, erro: "", movimentacoes: [], pedidosSemRegistro: 0,
+  });
+  const fecharFormulario = useCallback(() => setMostrarFormulario(false), []);
+  const chave = `${ano}-${mes}-${ambiente}-${revisao}`;
 
-  const [mes, setMes] = useState(String(new Date().getMonth() + 1));
-
-  const [ano, setAno] = useState(String(new Date().getFullYear()));
-
-  const movimentacoesFiltradas = useMemo(() => {
-    return movimentacoes.filter((item) => {
-      const [anoItem, mesItem] = item.data.split("-");
-
-      return anoItem === ano && Number(mesItem) === Number(mes);
+  useEffect(() => {
+    let ativo = true;
+    setErroConfig("");
+    obterConfiguracaoPagamentos().then((dados) => {
+      if (!ativo) return;
+      setConfig(dados);
+    }).catch((error) => {
+      if (ativo) {
+        setConfig(null);
+        setErroConfig(error.message || "Não foi possível consultar a configuração.");
+      }
     });
-  }, [movimentacoes, mes, ano]);
+    return () => { ativo = false; };
+  }, [versaoConfig]);
 
-  const receitas = movimentacoesFiltradas
-    .filter((item) => item.tipo === "Entrada")
-    .reduce((total, item) => total + item.valor, 0);
+  useEffect(() => {
+    if (!ambiente || !config) return;
+    let ativo = true;
+    setExtrato({ chave, carregando: true, erro: "", movimentacoes: [], pedidosSemRegistro: 0 });
+    withLoading(() => Promise.all([
+      listarMovimentacoesFinanceiras(ano, mes, ambiente),
+      listarCustosEstoqueFinanceiro(ano, mes, ambiente),
+    ]), "Consultando financeiro...").then(([dados, custos]) => {
+      if (ativo) setExtrato({ chave, carregando: false, erro: "", ...dados, custos });
+    }).catch((error) => {
+      if (ativo) setExtrato({
+        chave, carregando: false, erro: error.message || "Não foi possível consultar o financeiro.",
+        movimentacoes: [], pedidosSemRegistro: 0,
+      });
+    });
+    return () => { ativo = false; };
+  }, [ano, mes, ambiente, config, chave, withLoading]);
 
-  const despesas = movimentacoesFiltradas
-    .filter((item) => item.tipo === "Saída")
-    .reduce((total, item) => total + item.valor, 0);
-
-  const saldo = receitas - despesas;
-
-  const vendas = movimentacoesFiltradas.filter(
-    (item) => item.tipo === "Entrada" && item.categoria === "Vendas",
-  ).length;
-
-  const adicionarDespesa = (despesa) => {
-    const novaDespesa = {
-      ...despesa,
-      id: crypto.randomUUID(),
-      tipo: "Saída",
-      valor: Number(despesa.valor),
+  useEffect(() => {
+    const aoVoltar = () => {
+      if (document.visibilityState === "visible") setRevisao((v) => v + 1);
     };
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => document.removeEventListener("visibilitychange", aoVoltar);
+  }, []);
 
-    setMovimentacoes((anterior) => [novaDespesa, ...anterior]);
+  const carregando = !config || !ambiente || extrato.chave !== chave || extrato.carregando;
+  const erro = extrato.chave === chave ? extrato.erro : "";
+  const pronto = !carregando && !erro;
+  const movimentacoes = pronto ? extrato.movimentacoes : [];
+  const soma = (tipo) => movimentacoes
+    .filter((item) => item.tipo === tipo)
+    .reduce((total, item) => total + Math.round(item.valor * 100), 0) / 100;
+  const receitas = soma("Entrada");
+  const despesas = soma("Saída");
+  const saldo = Math.round((receitas - despesas) * 100) / 100;
+  const despesasCaixa = movimentacoes.filter((i)=>i.tipo==="Saída" && i.natureza==="caixa").reduce((t,i)=>t+Math.round(i.valor*100),0)/100;
+  const vendas = movimentacoes.filter((item) => item.tipo === "Entrada" && item.categoria === "Vendas").length;
 
+  const podeLancar = Boolean(config && ambiente &&
+    config.financeiro_real_habilitado);
+
+  const adicionarDespesa = async (despesa, requisicao) => {
+    if (!podeLancar) throw new Error("Lançamentos estão desativados.");
+    await withLoading(() => registrarDespesaFinanceira(despesa, requisicao, ambiente), "Registrando despesa...");
+    // Exibe o período da despesa, inclusive quando lançada retroativamente.
+    const [a, m] = despesa.data.split("-");
+    setAno(a);
+    setMes(String(Number(m)));
     setMostrarFormulario(false);
+    setMensagem("Despesa registrada.");
+    setRevisao((v) => v + 1);
   };
+
+  const anos = [...new Set([Number(ano), ...Array.from({ length: 5 }, (_, i) => Number(anoAtual) - i)])].sort((a,b) => b-a);
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8">
       <section className="max-w-7xl mx-auto">
-        {/* CABEÇALHO */}
-
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+        <div className="flex justify-between items-start flex-wrap gap-3 mb-6">
           <div>
-            <h1 className="text-3xl font-bold text-slate-900">
-              Gestão Financeira
-            </h1>
-
-            <p className="text-slate-500 mt-2">
-              Controle de receitas, despesas e saldo do caixa.
-            </p>
+            <h1 className="text-3xl font-bold text-slate-900">Gestão Financeira</h1>
+            <p className="text-slate-500 mt-2">Controle de receitas, despesas e saldo do período.</p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setMostrarFormulario(true)}
-            className="bg-slate-950 hover:bg-slate-700 text-white px-5 py-3 rounded-lg cursor-pointer transition"
-          >
-            + Nova despesa
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button"
+              onClick={() => { setVersaoConfig((v) => v + 1); setRevisao((v) => v + 1); setMensagem(""); }}
+              className="border border-slate-300 rounded-lg px-4 py-2.5 cursor-pointer">
+              Atualizar
+            </button>
+            <button type="button" disabled={!podeLancar || carregando}
+              onClick={() => { setMensagem(""); setMostrarFormulario(true); }}
+              className="bg-slate-950 hover:bg-slate-700 text-white rounded-lg px-5 py-2.5 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+              + Nova despesa
+            </button>
+          </div>
         </div>
 
-        {/* FILTROS */}
-
-        <div className="flex flex-wrap gap-3 mb-6">
-          <select
-            value={mes}
-            onChange={(e) => setMes(e.target.value)}
-            className="border border-slate-300 bg-white rounded-lg px-4 py-2"
-          >
-            {[
-              "Janeiro",
-              "Fevereiro",
-              "Março",
-              "Abril",
-              "Maio",
-              "Junho",
-              "Julho",
-              "Agosto",
-              "Setembro",
-              "Outubro",
-              "Novembro",
-              "Dezembro",
-            ].map((nome, index) => (
-              <option key={nome} value={index + 1}>
-                {nome}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={ano}
-            onChange={(e) => setAno(e.target.value)}
-            className="border border-slate-300 bg-white rounded-lg px-4 py-2"
-          >
-            {Array.from(
-              { length: 5 },
-              (_, index) => new Date().getFullYear() - index,
-            ).map((valor) => (
-              <option key={valor} value={valor}>
-                {valor}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-wrap gap-3 mb-4">
+          <label className="block text-sm">
+            Mês
+            <select value={mes} onChange={(e) => { setMes(e.target.value); setMensagem(""); }}
+              className="mt-1 block border border-slate-300 bg-white rounded-lg px-4 py-2">
+              {MESES.map((nome, i) => <option key={nome} value={i+1}>{nome}</option>)}
+            </select>
+          </label>
+          <label className="block text-sm">
+            Ano
+            <select value={ano} onChange={(e) => { setAno(e.target.value); setMensagem(""); }}
+              className="mt-1 block border border-slate-300 bg-white rounded-lg px-4 py-2">
+              {anos.map((valor) => <option key={valor} value={valor}>{valor}</option>)}
+            </select>
+          </label>
         </div>
+        {config && !config.financeiro_real_habilitado && <p className="mb-4 text-sm text-slate-500">Novos lançamentos estão desativados.</p>}
+        {mensagem && <p role="status" className="mb-4 text-sm font-medium text-green-700">{mensagem}</p>}
 
-        {/* INDICADORES */}
+        {erroConfig || erro ? (
+          <p role="alert" className="text-red-600 mb-4">{erroConfig || erro}</p>
+        ) : carregando ? (
+          <p role="status" className="text-slate-500">Carregando movimentações...</p>
+        ) : (
+          <>
+            {extrato.pedidosSemRegistro > 0 && (
+              <p className="mb-4 text-sm text-amber-700">
+                {extrato.pedidosSemRegistro} pedido(s) pago(s) do período sem registro financeiro classificado.
+                Esses pedidos antigos não estão incluídos automaticamente nos totais.
+              </p>
+            )}
+            <ResumoFinanceiro receitas={receitas} despesas={despesas} saldo={saldo} vendas={vendas} />
+            <div className="grid grid-cols-2 gap-3 mb-6">
+              <div className="rounded-xl bg-white border border-slate-200 p-4"><p className="text-sm text-slate-500">Desembolsos confirmados</p><p className="text-xl font-bold text-red-600">{moeda(despesasCaixa)}</p></div>
+              <div className="rounded-xl bg-white border border-slate-200 p-4"><p className="text-sm text-slate-500">Saldo de caixa do período</p><p className="text-xl font-bold">{moeda(receitas-despesasCaixa)}</p></div>
+            </div>
+            <DespesasProgramadas contas={extrato.programadas || []} onAtualizar={()=>setRevisao(v=>v+1)} permitido={podeLancar}/>
 
-        <ResumoFinanceiro
-          receitas={receitas}
-          despesas={despesas}
-          saldo={saldo}
-          vendas={vendas}
-        />
-
-        {/* GRÁFICO */}
-
-        <GraficoFinanceiro movimentacoes={movimentacoesFiltradas} />
-
-        {/* MOVIMENTAÇÕES */}
-
-        <MovimentacoesFinanceiras movimentacoes={movimentacoesFiltradas} />
-
-        {/* FORMULÁRIO */}
+            {extrato.custos && (
+              <section className="bg-white border border-slate-200 rounded-xl p-4 mb-6">
+                <h2 className="text-lg font-bold text-slate-900 mb-3">Custos e margem de mercadorias</h2>
+                <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+                  {[
+                    ["Receita de produtos (sem frete)", moeda(extrato.custos.receita_produtos)],
+                    [Number(extrato.custos.vendas_sem_custo)>0?"CMV conhecido (parcial)":"CMV", moeda(extrato.custos.cmv_conhecido)],
+                    ["Margem bruta dos produtos", extrato.custos.margem_bruta==null?"Custo incompleto":moeda(extrato.custos.margem_bruta)],
+                    ["Baixas de estoque", moeda(extrato.custos.baixas_valor)],
+                  ].map(([nome,valor])=>(
+                    <div key={nome} className="border border-slate-200 rounded-lg p-3">
+                      <p className="text-sm text-slate-500">{nome}</p>
+                      <p className="font-bold text-slate-900">{valor}</p>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-xs text-slate-500 mt-3">
+                  Baixas: {extrato.custos.baixas_quantidade} unidade(s). As perdas entram nas despesas gerenciais, sem novo desembolso. O CMV é mostrado separadamente, sem duplicar o custo da NF no caixa.
+                </p>
+                {extrato.custos.baixas_por_motivo?.length>0 && (
+                  <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {extrato.custos.baixas_por_motivo.map((m)=>(
+                      <div key={m.motivo} className="rounded-lg border border-slate-200 p-2 text-sm">
+                        <p>{m.motivo} · {m.quantidade} un.</p>
+                        <p className="font-semibold text-red-600">{moeda(m.valor)}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {Number(extrato.custos.vendas_sem_custo)>0 && (
+                  <p className="text-sm text-amber-700 mt-2">
+                    {extrato.custos.vendas_sem_custo} venda(s) recebida(s) sem custo completo. A margem só será calculada quando todos os custos do período forem conhecidos.
+                  </p>
+                )}
+              </section>
+            )}
+            <GraficoFinanceiro movimentacoes={movimentacoes} />
+            <MovimentacoesFinanceiras movimentacoes={movimentacoes} />
+          </>
+        )}
 
         {mostrarFormulario && (
-          <LancamentoDespesa
-            onClose={() => setMostrarFormulario(false)}
-            onSave={adicionarDespesa}
-          />
+          <LancamentoDespesa onClose={fecharFormulario} onSave={adicionarDespesa} />
         )}
       </section>
     </main>
@@ -11048,6 +12376,7 @@ export default FinanceiroPage;
 ======================================================================
 ARQUIVO: src\pages\Financeiro\GraficoFinanceiro.jsx
 ======================================================================
+
 
 import {
   ResponsiveContainer,
@@ -11099,13 +12428,17 @@ const GraficoFinanceiro = ({ movimentacoes }) => {
         <div className="w-full h-72">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={dados}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
+              <CartesianGrid stroke="var(--hmo-linha)" strokeDasharray="3 3" vertical={false} />
 
-              <XAxis dataKey="dia" />
+              <XAxis dataKey="dia" tick={{fill:"var(--hmo-texto-sec)"}} />
 
-              <YAxis width={55} />
+              <YAxis width={65} tick={{fill:"var(--hmo-texto-sec)"}} />
 
               <Tooltip
+                cursor={{ fill:"var(--hmo-hover)", opacity:0.35 }}
+                contentStyle={{ background:"var(--hmo-card)", color:"var(--hmo-texto)", border:"1px solid var(--hmo-linha)", borderRadius:8 }}
+                itemStyle={{ color:"var(--hmo-texto)" }}
+                labelStyle={{ color:"var(--hmo-texto)" }}
                 formatter={(valor) =>
                   Number(valor).toLocaleString("pt-BR", {
                     style: "currency",
@@ -11144,251 +12477,150 @@ export default GraficoFinanceiro;
 ARQUIVO: src\pages\Financeiro\LancamentoDespesa.jsx
 ======================================================================
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { criarRequisicaoDespesa, dataLocal, FORMAS_PAGAMENTO } from "../../services/financeiroService";
+
+const CATEGORIAS = ["Transporte", "Embalagens", "Marketing", "Taxas", "Outros"];
 
 const LancamentoDespesa = ({ onClose, onSave }) => {
-  // Data atual no formato YYYY-MM-DD
-  const dataAtual = () => {
-    const hoje = new Date();
-
-    const ano = hoje.getFullYear();
-    const mes = String(hoje.getMonth() + 1).padStart(2, "0");
-    const dia = String(hoje.getDate()).padStart(2, "0");
-
-    return `${ano}-${mes}-${dia}`;
-  };
-
-  // Estado inicial do formulário
   const [despesa, setDespesa] = useState({
-    descricao: "",
-    categoria: "Outros",
-    valor: "",
-    data: dataAtual(),
-    formaPagamento: "Pix",
-    observacoes: "",
+    descricao: "", categoria: "Outros", valor: "", data: dataLocal(),
+    formaPagamento: "pix", observacoes: "",
   });
+  const [requisicao] = useState(criarRequisicaoDespesa);
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState("");
+  const bloqueio = useRef(false);
+  const dialogRef = useRef(null);
 
-  // Atualização dos campos
+  useEffect(() => {
+    const overflow = document.body.style.overflow;
+    const focoAnterior = document.activeElement;
+    document.body.style.overflow = "hidden";
+    dialogRef.current?.querySelector("input")?.focus();
+    const teclado = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (!bloqueio.current) onClose();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const controles = Array.from(dialogRef.current?.querySelectorAll(
+        "button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled])",
+      ) || []).filter((el) => !el.matches(":disabled"));
+      if (!controles.length) {
+        e.preventDefault();
+        dialogRef.current?.focus();
+        return;
+      }
+      const primeiro = controles[0], ultimo = controles[controles.length - 1];
+      if (!controles.includes(document.activeElement)) {
+        e.preventDefault();
+        (e.shiftKey ? ultimo : primeiro).focus();
+      } else if (e.shiftKey && document.activeElement === primeiro) {
+        e.preventDefault(); ultimo.focus();
+      } else if (!e.shiftKey && document.activeElement === ultimo) {
+        e.preventDefault(); primeiro.focus();
+      }
+    };
+    document.addEventListener("keydown", teclado);
+    return () => {
+      document.body.style.overflow = overflow;
+      document.removeEventListener("keydown", teclado);
+      focoAnterior?.focus?.();
+    };
+  }, [onClose]);
+
   const atualizarCampo = (e) => {
     const { name, value } = e.target;
-
-    setDespesa((anterior) => ({
-      ...anterior,
-      [name]: value,
-    }));
+    setDespesa((anterior) => ({ ...anterior, [name]: value }));
   };
 
-  // Salvar despesa
-  const salvar = (e) => {
+  const salvar = async (e) => {
     e.preventDefault();
-
-    const valorNumerico = Number(despesa.valor);
-
-    if (!despesa.descricao.trim()) {
-      alert("Informe a descrição da despesa.");
+    if (bloqueio.current) return;
+    const valor = Number(despesa.valor);
+    if (!despesa.descricao.trim() || !Number.isFinite(valor) || valor <= 0 ||
+        !despesa.data || despesa.data > dataLocal()) {
+      setErro("Informe descrição, valor positivo e data válida.");
       return;
     }
-
-    if (!Number.isFinite(valorNumerico) || valorNumerico <= 0) {
-      alert("Informe um valor válido maior que zero.");
-      return;
+    bloqueio.current = true;
+    setOcupado(true);
+    setErro("");
+    try {
+      await onSave({ ...despesa, descricao: despesa.descricao.trim(), valor }, requisicao);
+    } catch (error) {
+      setErro(error.message || "Não foi possível salvar. Confira as movimentações antes de repetir um lançamento.");
+      bloqueio.current = false;
+      setOcupado(false);
     }
-
-    if (!despesa.data) {
-      alert("Informe a data da despesa.");
-      return;
-    }
-
-    // Envia os dados para o componente principal
-    onSave({
-      ...despesa,
-      descricao: despesa.descricao.trim(),
-      valor: valorNumerico,
-    });
   };
 
-  // Classes reutilizáveis
-  const inputClass =
-    "w-full border border-slate-300 rounded-lg px-3 py-2 bg-white outline-none focus:ring-2 focus:ring-blue-500";
-
+  const inputClass = "w-full border border-slate-300 rounded-lg px-3 py-2 bg-white outline-none focus:ring-2 focus:ring-blue-500";
   const labelClass = "block text-sm font-medium text-slate-700 mb-1";
 
-  return (
-    <div className="fixed inset-0 z-[100] bg-black/50 flex items-center justify-center p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
+  return createPortal(
+    <div className="fixed inset-0 z-[10000] bg-black/60 flex items-center justify-center p-4"
+      onMouseDown={(e) => { if (e.target === e.currentTarget && !bloqueio.current) onClose(); }}>
+      <section ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-busy={ocupado}
         aria-labelledby="titulo-despesa"
-        className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6"
-      >
-        {/* CABEÇALHO */}
-
-        <div className="mb-6">
-          <h2 id="titulo-despesa" className="text-2xl font-bold text-slate-900">
-            Nova despesa
-          </h2>
-
-          <p className="text-sm text-slate-500 mt-1">
-            Registre uma saída financeira do caixa.
-          </p>
+        className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90dvh] overflow-y-auto p-6">
+        <div className="mb-5">
+          <h2 id="titulo-despesa" className="text-2xl font-bold text-slate-900">Nova despesa</h2>
         </div>
-
-        {/* FORMULÁRIO */}
-
         <form onSubmit={salvar} className="space-y-4">
-          {/* DESCRIÇÃO */}
-
-          <div>
-            <label htmlFor="despesa-descricao" className={labelClass}>
-              Descrição
+          <fieldset disabled={ocupado} className="space-y-4">
+            <label className={labelClass}>
+              Descrição *
+              <input className={inputClass} name="descricao" value={despesa.descricao}
+                onChange={atualizarCampo} maxLength={150} required placeholder="Ex.: Compra de embalagens" />
             </label>
-
-            <input
-              id="despesa-descricao"
-              type="text"
-              name="descricao"
-              value={despesa.descricao}
-              onChange={atualizarCampo}
-              placeholder="Ex: Compra de embalagens"
-              className={inputClass}
-              required
-            />
-          </div>
-
-          {/* CATEGORIA */}
-
-          <div>
-            <label htmlFor="despesa-categoria" className={labelClass}>
+            <label className={labelClass}>
               Categoria
+              <select className={inputClass} name="categoria" value={despesa.categoria} onChange={atualizarCampo}>
+                {CATEGORIAS.map((categoria) => <option key={categoria} value={categoria}>{categoria}</option>)}
+              </select>
             </label>
-
-            <select
-              id="despesa-categoria"
-              name="categoria"
-              value={despesa.categoria}
-              onChange={atualizarCampo}
-              className={inputClass}
-            >
-              <option value="Compra de mercadorias">
-                Compra de mercadorias
-              </option>
-
-              <option value="Transporte">Transporte</option>
-
-              <option value="Embalagens">Embalagens</option>
-
-              <option value="Marketing">Marketing</option>
-
-              <option value="Taxas">Taxas</option>
-
-              <option value="Outros">Outros</option>
-            </select>
-          </div>
-
-          {/* VALOR E DATA */}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="despesa-valor" className={labelClass}>
-                Valor (R$)
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className={labelClass}>
+                Valor (R$) *
+                <input type="number" name="valor" min="0.01" max="999999999999.99" step="0.01" required
+                  value={despesa.valor} onChange={atualizarCampo} className={inputClass} placeholder="0,00" />
               </label>
-
-              <input
-                id="despesa-valor"
-                type="number"
-                name="valor"
-                min="0.01"
-                step="0.01"
-                value={despesa.valor}
-                onChange={atualizarCampo}
-                placeholder="0,00"
-                className={inputClass}
-                required
-              />
-            </div>
-
-            <div>
-              <label htmlFor="despesa-data" className={labelClass}>
-                Data
+              <label className={labelClass}>
+                Data *
+                <input type="date" name="data" value={despesa.data} max={dataLocal()} required
+                  onChange={atualizarCampo} className={inputClass} />
               </label>
-
-              <input
-                id="despesa-data"
-                type="date"
-                name="data"
-                value={despesa.data}
-                onChange={atualizarCampo}
-                className={inputClass}
-                required
-              />
             </div>
-          </div>
-
-          {/* FORMA DE PAGAMENTO */}
-
-          <div>
-            <label htmlFor="despesa-pagamento" className={labelClass}>
+            <label className={labelClass}>
               Forma de pagamento
+              <select className={inputClass} name="formaPagamento" value={despesa.formaPagamento} onChange={atualizarCampo}>
+                {Object.entries(FORMAS_PAGAMENTO).map(([codigo, nome]) => <option key={codigo} value={codigo}>{nome}</option>)}
+              </select>
             </label>
-
-            <select
-              id="despesa-pagamento"
-              name="formaPagamento"
-              value={despesa.formaPagamento}
-              onChange={atualizarCampo}
-              className={inputClass}
-            >
-              <option value="Pix">Pix</option>
-
-              <option value="Dinheiro">Dinheiro</option>
-
-              <option value="Cartão">Cartão</option>
-
-              <option value="Transferência">Transferência</option>
-
-              <option value="Boleto">Boleto</option>
-            </select>
-          </div>
-
-          {/* OBSERVAÇÕES */}
-
-          <div>
-            <label htmlFor="despesa-observacoes" className={labelClass}>
-              Observações
+            <label className={labelClass}>
+              Observações (opcional)
+              <textarea className={`${inputClass} resize-y`} rows={3} name="observacoes"
+                maxLength={500} value={despesa.observacoes} onChange={atualizarCampo}
+                placeholder="Informações adicionais..." />
             </label>
-
-            <textarea
-              id="despesa-observacoes"
-              name="observacoes"
-              value={despesa.observacoes}
-              onChange={atualizarCampo}
-              rows={3}
-              placeholder="Informações adicionais..."
-              className={`${inputClass} resize-none`}
-            />
-          </div>
-
-          {/* BOTÕES */}
-
+          </fieldset>
+          {erro && <p role="alert" className="text-sm text-red-600">{erro}</p>}
           <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 pt-4 border-t border-slate-200">
-            <button
-              type="button"
-              onClick={onClose}
-              className="border border-slate-300 px-5 py-2 rounded-lg hover:bg-slate-100 text-slate-700 cursor-pointer transition duration-300"
-            >
-              Cancelar
-            </button>
-
-            <button
-              type="submit"
-              className="bg-slate-950 hover:bg-slate-700 text-white px-5 py-2 rounded-lg cursor-pointer transition duration-300"
-            >
-              Salvar despesa
+            <button type="button" onClick={onClose} disabled={ocupado}
+              className="border border-slate-300 px-5 py-2 rounded-lg text-slate-700 cursor-pointer disabled:opacity-50">Cancelar</button>
+            <button type="submit" disabled={ocupado}
+              className="bg-slate-950 hover:bg-slate-700 text-white px-5 py-2 rounded-lg cursor-pointer disabled:opacity-50">
+              {ocupado ? "Salvando..." : "Salvar despesa"}
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      </section>
+    </div>,
+    document.body,
   );
 };
 
@@ -11401,13 +12633,20 @@ ARQUIVO: src\pages\Financeiro\MovimentacoesFinanceiras.jsx
 
 const MovimentacoesFinanceiras = ({ movimentacoes }) => {
   const formatarMoeda = (valor) =>
-    valor.toLocaleString("pt-BR", {
+    Number(valor).toLocaleString("pt-BR", {
       style: "currency",
       currency: "BRL",
     });
 
   const formatarData = (data) =>
     new Date(`${data}T12:00:00`).toLocaleDateString("pt-BR");
+
+  const nomeOrigem = {
+    manual: "Manual",
+    mercado_pago: "Mercado Pago",
+    despesa: "Despesa",
+    estoque: "Estoque",
+  };
 
   const movimentacoesOrdenadas = [...movimentacoes].sort((a, b) =>
     b.data.localeCompare(a.data),
@@ -11427,6 +12666,7 @@ const MovimentacoesFinanceiras = ({ movimentacoes }) => {
               <th className="p-3">Descrição</th>
               <th className="p-3">Categoria</th>
               <th className="p-3">Pagamento</th>
+              <th className="p-3">Origem</th>
               <th className="p-3">Tipo</th>
               <th className="p-3 text-right">Valor</th>
             </tr>
@@ -11434,7 +12674,7 @@ const MovimentacoesFinanceiras = ({ movimentacoes }) => {
 
           <tbody className="divide-y divide-slate-200">
             {movimentacoesOrdenadas.map((item) => (
-              <tr key={item.id} className="hover:bg-slate-50">
+              <tr key={item.id} className="hover:bg-[var(--hmo-hover)] transition-colors">
                 <td className="p-3 whitespace-nowrap">
                   {formatarData(item.data)}
                 </td>
@@ -11444,6 +12684,7 @@ const MovimentacoesFinanceiras = ({ movimentacoes }) => {
                 <td className="p-3">{item.categoria}</td>
 
                 <td className="p-3">{item.formaPagamento}</td>
+                <td className="p-3">{nomeOrigem[item.origem] || "Não informada"}</td>
 
                 <td className="p-3">
                   <span
@@ -11453,7 +12694,7 @@ const MovimentacoesFinanceiras = ({ movimentacoes }) => {
                         : "bg-red-100 text-red-700"
                     }`}
                   >
-                    {item.tipo}
+                    {item.natureza === "perda" ? "Perda (sem caixa)" : item.natureza === "programada" ? "Programada" : item.tipo}
                   </span>
                 </td>
 
@@ -11512,14 +12753,14 @@ const ResumoFinanceiro = ({ receitas, despesas, saldo, vendas }) => {
       fundo: "bg-green-100",
     },
     {
-      titulo: "Despesas",
+      titulo: "Despesas gerenciais",
       valor: formatarMoeda(despesas),
       icon: faArrowTrendDown,
       cor: "text-red-600",
       fundo: "bg-red-100",
     },
     {
-      titulo: "Saldo do período",
+      titulo: "Saldo gerencial",
       valor: formatarMoeda(saldo),
       icon: faWallet,
       cor: "text-blue-600",
@@ -11560,7 +12801,6 @@ const ResumoFinanceiro = ({ receitas, despesas, saldo, vendas }) => {
 
 export default ResumoFinanceiro;
 
-
 ======================================================================
 ARQUIVO: src\pages\GestaoVendas\GestaoVendasPage.jsx
 ======================================================================
@@ -11568,6 +12808,181 @@ ARQUIVO: src\pages\GestaoVendas\GestaoVendasPage.jsx
 import ListaPedidos from "../../components/ListaPedidos";
 const GestaoVendasPage = () => <ListaPedidos administrativo />;
 export default GestaoVendasPage;
+
+
+======================================================================
+ARQUIVO: src\pages\GestaoVendas\VendaBalcaoPage.jsx
+======================================================================
+
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { useLoading } from "../../contexts/LoadingContext";
+import { useAlert } from "../../contexts/AlertContext";
+import { buscarClientesBalcao, buscarEnderecoClienteBalcao, buscarProdutoAdmin, registrarVendaBalcao, urlImagemProduto } from "../../services/operacoesAdminService";
+import { FORMAS_PAGAMENTO, criarRequisicaoDespesa } from "../../services/financeiroService";
+import { moeda } from "../../services/estoqueService";
+
+import { consultarFretePorCep, limparCep } from "../../services/freteService";
+
+const enderecoInicial={cep:"",rua:"",numero:"",bairro:"",cidade:"",estado:"",complemento:"",codigo_ibge:""};
+const camposEndereco=[["cep","CEP"],["rua","Rua"],["numero","Número"],["bairro","Bairro"],["complemento","Complemento"]];
+const campo="mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm";
+const VendaBalcaoPage=()=>{
+  const {id}=useParams(), navigate=useNavigate();
+  const {withLoading}=useLoading(), {confirm,alert}=useAlert();
+  const [produto,setProduto]=useState(null), [familia,setFamilia]=useState(null), [carregando,setCarregando]=useState(true);
+  const [busca,setBusca]=useState(""), [clientes,setClientes]=useState([]), [cliente,setCliente]=useState(null), [nome,setNome]=useState("");
+  const [quantidade,setQuantidade]=useState("1"), [forma,setForma]=useState("pix"), [referencia,setReferencia]=useState(""), [verificado,setVerificado]=useState(false);
+  const [retirada,setRetirada]=useState(true), [endereco,setEndereco]=useState(enderecoInicial), [frete,setFrete]=useState(null);
+  const [consultando,setConsultando]=useState(false), [carregandoEndereco,setCarregandoEndereco]=useState(false);
+  const versaoEndereco=useRef(0);
+  const [erro,setErro]=useState(""), [erroBusca,setErroBusca]=useState(""), [ocupado,setOcupado]=useState(false);
+  const [pesquisando,setPesquisando]=useState(false), bloqueio=useRef(false), tentativa=useRef(null);
+  const buscaVersao=useRef(0);
+  useEffect(()=>{
+    let ativo=true; setCarregando(true);setErro("");setProduto(null);
+    withLoading(()=>buscarProdutoAdmin(id),"Consultando produto...").then(data=>{
+      if (!ativo) return;
+      if (!data?.produto) throw new Error("Produto não encontrado.");
+      setProduto(data.produto);setFamilia(data.familia);
+    }).catch(e=>{if(ativo)setErro(e.message);}).finally(()=>{if(ativo)setCarregando(false);});
+    return ()=>{ativo=false;};
+  },[id,withLoading]);
+  const pesquisar=async()=>{
+    const termo=busca.trim(); if(termo.length<2){setErroBusca("Digite pelo menos dois caracteres.");return;}
+    const v=++buscaVersao.current;setPesquisando(true); setErroBusca("");setClientes([]);
+    try { const c=await withLoading(()=>buscarClientesBalcao(termo),"Pesquisando clientes...");
+      if(v===buscaVersao.current){setClientes(c);if(!c.length)setErroBusca("Nenhum cliente localizado. Digite o nome manualmente.");}
+    } catch(e){if(v===buscaVersao.current)setErroBusca(e.message);}
+    finally{if(v===buscaVersao.current)setPesquisando(false);}
+  };
+  const escolher=async c=>{
+    const v=++versaoEndereco.current;
+    setCliente(c);setNome(c.nome);setClientes([]);setBusca(c.nome);setErroBusca("");
+    setEndereco(enderecoInicial);setFrete(null);setVerificado(false);setConsultando(false);setCarregandoEndereco(true);
+    try{
+      const e=await withLoading(()=>buscarEnderecoClienteBalcao(c.id),"Consultando endereço do cliente...");
+      if(v===versaoEndereco.current)setEndereco(Object.fromEntries(Object.keys(enderecoInicial).map(k=>[k,String(e?.[k]??"")])));
+    }catch(e){if(v===versaoEndereco.current)setErroBusca("Não foi possível obter o endereço. Digite manualmente.");}
+    finally{if(v===versaoEndereco.current)setCarregandoEndereco(false);}
+  };
+  const editarEndereco=(k,v)=>{
+    ++versaoEndereco.current;setCarregandoEndereco(false);setConsultando(false);
+    setEndereco(a=>({...a,[k]:v,...(k==="cep"?{cidade:"",estado:"",codigo_ibge:""}:{})}));
+    if(k==="cep"){setFrete(null);setVerificado(false);}
+  };
+  const consultar=async()=>{
+    const cep=limparCep(endereco.cep);
+    if(cep.length!==8){setErro("Informe um CEP válido.");return;}
+    const v=++versaoEndereco.current;setConsultando(true);setFrete(null);setVerificado(false);setErro("");
+    try{
+      const f=await withLoading(()=>consultarFretePorCep(cep),"Consultando frete e previsão...");
+      if(v!==versaoEndereco.current)return;
+      if(f.tipo==="erro")throw new Error(f.mensagem);
+      setFrete(f);setEndereco(a=>({...a,cep:f.cep,cidade:f.cidade,estado:f.uf,codigo_ibge:String(f.codigoIbge)}));
+    }catch(e){if(v===versaoEndereco.current)setErro(e.message);}
+    finally{if(v===versaoEndereco.current)setConsultando(false);}
+  };
+  const desvincular=()=>{
+    ++versaoEndereco.current;setCarregandoEndereco(false);setConsultando(false);
+    setCliente(null);setEndereco(enderecoInicial);setFrete(null);setVerificado(false);
+  };
+  const editarNome=e=>{const n=e.target.value;setNome(n);if(cliente && n.trim()!==cliente.nome.trim())desvincular();};
+  const qtd=Number(quantidade), preco=Number(produto?.price||0), total=preco*qtd;
+  const tipoFrete=retirada?"gratis":frete?(frete.freteGratis?"gratis":"cotacao"):null;
+  const enderecoValido=retirada || (Boolean(frete)&&limparCep(endereco.cep)===frete.cep&&["cep","rua","numero","bairro","cidade","estado","codigo_ibge"].every(k=>endereco[k].trim()));
+  const pronto=enderecoValido&&!consultando&&!carregandoEndereco&&(!verificado||referencia.trim())&&tipoFrete;
+  const mensagemStatus=tipoFrete==="cotacao"?"Aguardando cotação. A reserva de 48h começará após a cotação.":verificado?(retirada?"Pagamento recebido e retirada concluída.":"Pagamento recebido. Seguirá para separação e entrega."):"Aguardando pagamento: reserva de 48h. Entregue o produto somente após confirmar o recebimento.";
+  const disponivel=produto?.active===true && familia?.ativo===true && Number(produto?.stock)>0;
+  const salvar=async e=>{
+    e.preventDefault(); if(bloqueio.current||!disponivel)return;
+    if(!Number.isInteger(qtd)||qtd<1||qtd>Number(produto.stock)||nome.trim().length<2||!pronto){
+      setErro("Confira a quantidade, o cliente, o endereço/frete e a referência do pagamento, se recebido.");return;
+    }
+    bloqueio.current=true;setOcupado(true);setErro("");
+    try{
+      if(!await confirm({titulo:"Registrar venda?",mensagem:`${nome.trim()} · ${qtd} × ${produto.name} · ${moeda(total)}. ${mensagemStatus}${verificado&&retirada?" Confirme somente se recebeu o valor integral e entregou fisicamente o produto.":""}`,textoConfirmar:"Confirmar venda",textoCancelar:"Voltar"}))return;
+      // Se a conexão falhar, repetir os mesmos dados reutiliza a requisição.
+      const dados={produto:produto.id,quantidade:qtd,clienteId:cliente?.id||null,nome:nome.trim(),forma,preco,referencia:verificado?referencia.trim():"",verificado,retirada,endereco:retirada?null:{...endereco,cep:limparCep(endereco.cep)},tipoFrete};
+      const assinatura=JSON.stringify(dados);
+      if(tentativa.current?.assinatura!==assinatura) tentativa.current={assinatura,id:criarRequisicaoDespesa()};
+      const pedido=await withLoading(()=>registrarVendaBalcao({...dados,requisicao:tentativa.current.id}),"Registrando venda e atualizando estoque...");
+      await alert({tipo:"sucesso",titulo:"Venda registrada",mensagem:`Pedido #${pedido}. ${mensagemStatus}`});
+      navigate("/admin/vendas",{replace:true});
+    }catch(e){setErro(e.message||"Não foi possível confirmar. Confira a lista de vendas antes de repetir.");}
+    finally{bloqueio.current=false;setOcupado(false);}
+  };
+  if(carregando)return null;
+  if(!produto)return <main className="p-6 text-center"><p role="alert" className="text-red-600">{erro}</p></main>;
+  const imagem=urlImagemProduto(familia?.imagens_compartilhadas?familia.image:produto.image);
+  return (
+    <main className="max-w-4xl mx-auto p-4 space-y-4">
+      <h1 className="text-2xl font-bold">Registrar venda</h1>
+      <div className="rounded-xl bg-white border border-slate-200 p-4 flex gap-4 items-center">
+        {imagem&&<img src={imagem} alt={produto.name} className="w-24 aspect-square object-contain rounded-lg"/>}
+        <div><p className="text-sm text-slate-500">{produto.sku} · {familia?.nome}</p><h2 className="font-bold text-lg">{produto.name}</h2><p className="font-bold">{moeda(preco)}</p><p className="text-sm text-slate-500">{produto.stock} disponíveis</p></div>
+      </div>
+      {!disponivel&&<p role="alert" className="text-red-600">Produto indisponível para venda.</p>}
+      <form onSubmit={salvar} className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4">
+        <fieldset disabled={ocupado||!disponivel||carregandoEndereco} className="space-y-4">
+          <h2 className="font-semibold text-lg">Cliente</h2>
+          <div className="flex items-end gap-2">
+            <label className="flex-1 text-sm">Pesquisar cliente cadastrado
+              <input className={campo} value={busca} maxLength={100} onChange={e=>{setBusca(e.target.value);setClientes([]);setErroBusca("");}} placeholder="Digite o nome" onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();pesquisar();}}}/>
+            </label>
+            <button type="button" className="rounded-lg bg-slate-950 text-white p-2.5" disabled={pesquisando||busca.trim().length<2} onClick={pesquisar}>Pesquisar</button>
+          </div>
+          {erroBusca&&<p className="text-sm text-slate-500">{erroBusca}</p>}
+          {!!clientes.length&&<div className="border border-slate-300 rounded-lg max-h-48 overflow-y-auto">{clientes.map(c=>
+            <button key={c.id} type="button" className="block w-full p-3 text-left hover:bg-[var(--hmo-hover)] border-b border-slate-200" onClick={()=>escolher(c)}>{c.nome}{c.telefone_final&&<span className="text-xs text-slate-500"> · final {c.telefone_final}</span>}</button>
+          )}</div>}
+          <label className="block text-sm">Nome do cliente *
+            <input className={campo} value={nome} onChange={editarNome} required minLength={2} maxLength={150} placeholder="Selecione um cliente ou digite o nome"/>
+          </label>
+          <p className="text-xs text-slate-500">{cliente?"Cliente vinculado à conta cadastrada.":"Venda avulsa, sem vínculo com uma conta."}</p>
+          {cliente&&<button type="button" className="underline text-sm" onClick={desvincular}>Desvincular conta</button>}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="text-sm">Quantidade *<input className={campo} type="number" value={quantidade} min={1} max={produto.stock} step={1} required onChange={e=>{setQuantidade(e.target.value);setVerificado(false);}}/></label>
+            <label className="text-sm">Forma de pagamento *<select className={campo} value={forma} onChange={e=>{setForma(e.target.value);setVerificado(false);}}>{Object.entries(FORMAS_PAGAMENTO).map(([id,t])=><option key={id} value={id}>{t}</option>)}</select></label>
+          </div>
+          <section className="border-t border-slate-200 pt-4 space-y-3">
+            <h2 className="font-semibold text-lg">Entrega</h2>
+            <label className="flex gap-2 items-center text-sm">
+              <input type="checkbox" checked={retirada} onChange={e=>{setRetirada(e.target.checked);setVerificado(false);}}/>
+              Entrega no balcão (retirada)
+            </label>
+            {!retirada&&<>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {camposEndereco.map(([k,t])=><label key={k} className="text-sm">{t}{k!=="complemento"&&" *"}
+                  <input className={campo} maxLength={k==="cep"?9:250} value={endereco[k]} required={k!=="complemento"} onChange={e=>editarEndereco(k,e.target.value)}/>
+                </label>)}
+                <div className="flex items-end"><button type="button" onClick={consultar} disabled={consultando||limparCep(endereco.cep).length!==8} className="rounded-lg bg-slate-950 text-white px-4 py-2.5 w-full disabled:opacity-50">Consultar CEP e frete</button></div>
+                <label className="text-sm">Cidade<input className={campo} value={endereco.cidade} readOnly/></label>
+                <label className="text-sm">UF<input className={campo} value={endereco.estado} readOnly/></label>
+              </div>
+              {frete&&<p className="text-sm">{frete.mensagem}{frete.dataEntrega&&" · Previsão: "+frete.dataEntrega.split("-").reverse().join("/")}</p>}
+            </>}
+          </section>
+          <section className="border-t border-slate-200 pt-4 space-y-3">
+            <h2 className="font-semibold text-lg">Pagamento</h2>
+            <label className="flex gap-2 items-center text-sm">
+              <input type="checkbox" checked={verificado} disabled={!tipoFrete||tipoFrete==="cotacao"} onChange={e=>setVerificado(e.target.checked)}/>
+              Pagamento integral recebido
+            </label>
+            {verificado&&<label className="block text-sm">Referência do recebimento *<input className={campo} value={referencia} required maxLength={150} onChange={e=>setReferencia(e.target.value)} placeholder="Comprovante ou número do recibo"/></label>}
+            {verificado&&retirada&&<p className="text-sm">Confirme a venda apenas após entregar fisicamente a mercadoria.</p>}
+            {tipoFrete==="cotacao"&&<p className="text-sm">Confirme o pagamento após definir o frete em Gestão de vendas.</p>}
+            <div className="flex justify-between border-t border-slate-200 pt-3 text-lg font-bold"><span>{tipoFrete==="gratis"?"Total":"Subtotal (sem frete)"}</span><span>{moeda(total)}</span></div>
+            {tipoFrete&&<p className="text-sm text-slate-500">{mensagemStatus}</p>}
+          </section>
+        </fieldset>
+        {erro&&<p role="alert" className="text-sm text-red-600">{erro}</p>}
+        <div className="flex gap-2 justify-end"><button type="button" className="rounded-lg border border-slate-300 px-4 py-2" disabled={ocupado} onClick={()=>navigate("/")}>Voltar</button><button type="submit" disabled={ocupado||!disponivel||!pronto} className="rounded-lg bg-green-700 text-white px-4 py-2 disabled:opacity-50">Confirmar venda</button></div>
+      </form>
+    </main>
+  );
+};
+export default VendaBalcaoPage;
 
 
 ======================================================================
@@ -11704,6 +13119,7 @@ export default MainSection;
 ARQUIVO: src\pages\HomePage\ProductCard.jsx
 ======================================================================
 
+
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCartPlus, faCreditCard } from "@fortawesome/free-solid-svg-icons";
 
@@ -11828,7 +13244,7 @@ const ProductCard = ({
             Ver opções disponíveis
           </Link>
         ) : loadingAuth ? null : isAdmin ? (
-          <AdminProductActions product={{ id, name, sku }} compact />
+          <AdminProductActions product={{ id, name, sku, stock, active }} compact />
         ) : (
           // PRODUTO INDIVIDUAL
 
@@ -11873,6 +13289,7 @@ export default ProductCard;
 ======================================================================
 ARQUIVO: src\pages\HomePage\ProductFilters.jsx
 ======================================================================
+
 
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -11996,8 +13413,8 @@ const ProductFilters = () => {
       texto: "Relógios",
     },
     {
-      valor: "Semijoias",
-      texto: "Semijoias",
+      valor: "Acessórios",
+      texto: "Acessórios",
     },
   ];
 
@@ -13422,6 +14839,87 @@ export const excluirDataBloqueada = async (id) => {
 
 
 ======================================================================
+ARQUIVO: src\services\estoqueService.js
+======================================================================
+
+import { supabase } from "../lib/supabase";
+import { criarRequisicaoDespesa, dataLocal } from "./financeiroService";
+
+export { dataLocal };
+export const novaRequisicaoEstoque = criarRequisicaoDespesa;
+export const MOTIVOS_SAIDA = ["Extravio", "Quebra", "Garantia", "Brinde"];
+export const TIPOS_ESTOQUE = {
+  abertura: "Saldo de abertura",
+  entrada_nf: "Entrada NF",
+  saida_manual: "Saída manual",
+  reserva: "Reserva de pedido",
+  liberacao: "Devolução de reserva",
+  venda_confirmada: "Venda confirmada",
+};
+
+export const moeda = (valor) =>
+  valor == null ? "Sem custo" : Number(valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+export const dataBR = (valor) => valor ? String(valor).slice(0,10).split("-").reverse().join("/") : "—";
+
+export const listarPosicaoEstoque = async () => {
+  const { data, error } = await supabase.rpc("listar_posicao_estoque");
+  if (error) throw error;
+  if (!Array.isArray(data?.produtos) || typeof data.simulacao_habilitada !== "boolean" ||
+      typeof data.real_habilitado !== "boolean") throw new Error("Posição de estoque inválida.");
+  return data;
+};
+
+export const listarDocumentosEstoque = async (limite = 100) => {
+  const { data, error } = await supabase.rpc("listar_documentos_estoque", { p_limite: limite });
+  if (error) throw error;
+  if (!Array.isArray(data)) throw new Error("Histórico de estoque indisponível.");
+  return data;
+};
+
+export const registrarMovimentacaoEstoque = async ({ requisicao, tipo, ambiente, dados, itens }) => {
+  if (!["entrada_nf","saida_manual"].includes(tipo) || !["simulado","real"].includes(ambiente) ||
+      !requisicao || !Array.isArray(itens) || itens.length < 1 || itens.length > 100) {
+    throw new Error("Documento inválido.");
+  }
+  if (tipo === "saida_manual" && !MOTIVOS_SAIDA.includes(dados.motivo)) throw new Error("Selecione um motivo válido.");
+  const ids = new Set();
+  const linhas = itens.map((item) => {
+    const id = String(item.produto_id || "");
+    const qtd = Number(item.quantidade);
+    if (!/^\d+$/.test(id) || BigInt(id) <= 0n || ids.has(id) || !Number.isInteger(qtd) || qtd < 1 || qtd > 1000000) {
+      throw new Error("Selecione materiais distintos e quantidades inteiras positivas.");
+    }
+    ids.add(id);
+    const linha = { produto_id: id, quantidade: qtd };
+    if (tipo === "entrada_nf") {
+      const custo = String(item.custo_unitario ?? "").replace(",", ".");
+      if (!/^\d+(\.\d{1,4})?$/.test(custo) || Number(custo) > 99999999.9999) {
+        throw new Error("Informe custos unitários válidos, com até quatro casas decimais.");
+      }
+      linha.custo_unitario = custo;
+    }
+    return linha;
+  });
+  const { data, error } = await supabase.rpc("registrar_movimentacao_estoque", {
+    p_requisicao: requisicao, p_tipo: tipo, p_ambiente: ambiente,
+    p_dados: dados, p_itens: linhas,
+  });
+  if (error) throw error;
+  if (data == null) throw new Error("O documento não foi registrado.");
+  return data;
+};
+
+export const listarCustosEstoqueFinanceiro = async (ano, mes, ambiente) => {
+  const { data, error } = await supabase.rpc("listar_custos_estoque_financeiro", {
+    p_ano: Number(ano), p_mes: Number(mes), p_ambiente: ambiente,
+  });
+  if (error) throw error;
+  if (!data || data.baixas_valor == null || data.cmv_conhecido == null) throw new Error("Indicadores de custo indisponíveis.");
+  return data;
+};
+
+
+======================================================================
 ARQUIVO: src\services\familiasService.js
 ======================================================================
 
@@ -13548,6 +15046,107 @@ export const cadastrarFamilia = async (
 
     throw error;
   }
+};
+
+
+======================================================================
+ARQUIVO: src\services\financeiroService.js
+======================================================================
+
+import { supabase } from "../lib/supabase";
+
+export const FORMAS_PAGAMENTO = {
+  pix: "Pix",
+  cartao: "Cartão",
+  dinheiro: "Dinheiro",
+  transferencia: "Transferência",
+  boleto: "Boleto",
+};
+
+export const dataLocal = () =>
+  new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
+export const obterConfiguracaoPagamentos = async () => {
+  const { data, error } = await supabase.rpc("obter_configuracao_pagamentos");
+  if (error) throw error;
+  if (!data || typeof data.simulacao_habilitada !== "boolean" ||
+      typeof data.manual_real_habilitado !== "boolean" ||
+      typeof data.financeiro_real_habilitado !== "boolean") {
+    throw new Error("Configuração de pagamentos indisponível.");
+  }
+  return data;
+};
+
+export const listarMovimentacoesFinanceiras = async (ano, mes, ambiente) => {
+  const { data, error } = await supabase.rpc("listar_movimentacoes_financeiras", {
+    p_ano: Number(ano),
+    p_mes: Number(mes),
+    p_ambiente: ambiente,
+  });
+  if (error) throw error;
+  if (!Array.isArray(data?.movimentacoes)) {
+    throw new Error("Não foi possível consultar as movimentações.");
+  }
+  const movimentacoes = data.movimentacoes.map((item) => {
+    const valor = Number(item.valor);
+    if (item.valor == null || !Number.isFinite(valor) || valor < 0) {
+      throw new Error("Movimentação com valor inválido.");
+    }
+    return {
+      ...item,
+      valor,
+      formaPagamento: item.formaPagamento === "nao_aplicavel" ? "Não se aplica" : FORMAS_PAGAMENTO[item.formaPagamento] || item.formaPagamento || "Não informada",
+    };
+  });
+  return {
+    movimentacoes,
+    programadas: Array.isArray(data.programadas) ? data.programadas : [],
+    pedidosSemRegistro: Number(data.pedidos_sem_registro || 0),
+  };
+};
+
+export const criarRequisicaoDespesa = () => {
+  // Compatível com HTTP local quando randomUUID não está disponível.
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const h = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+};
+
+export const registrarDespesaFinanceira = async (despesa, requisicao, ambiente) => {
+  const valor = Number(despesa.valor);
+  if (!Number.isFinite(valor) || valor <= 0) {
+    throw new Error("Informe um valor válido.");
+  }
+  const { data, error } = await supabase.rpc("registrar_despesa_financeira", {
+    p_requisicao: requisicao,
+    p_data: despesa.data,
+    p_descricao: despesa.descricao.trim(),
+    p_categoria: despesa.categoria,
+    p_valor: valor,
+    p_forma_pagamento: despesa.formaPagamento,
+    p_ambiente: ambiente,
+    p_observacao: despesa.observacoes?.trim() || null,
+  });
+  if (error) throw error;
+  if (!data) throw new Error("A despesa não foi registrada.");
+  return data;
+};
+
+export const confirmarDespesaProgramada = async (id, dataPagamento) => {
+  const { data, error } = await supabase.rpc("confirmar_pagamento_despesa_programada", {p_id:id,p_data:dataPagamento});
+  if (error) throw error;
+  if (data !== true) throw new Error("Não foi possível confirmar o pagamento.");
+  return true;
 };
 
 
@@ -13701,6 +15300,62 @@ export const formatarPrevisaoEntrega = (dataISO) => {
 
 
 ======================================================================
+ARQUIVO: src\services\operacoesAdminService.js
+======================================================================
+
+import { supabase } from "../lib/supabase";
+import { criarRequisicaoDespesa } from "./financeiroService";
+import { limparCacheProdutos } from "./cacheService";
+
+const rpc = async (nome, params) => {
+  const {data,error} = await supabase.rpc(nome,params);
+  if (error) throw error;
+  return data;
+};
+export const buscarClientesBalcao = async (termo) => termo.trim().length < 2 ? [] : (await rpc("pesquisar_clientes_balcao",{p_termo:termo.trim()})) || [];
+export const buscarEnderecoClienteBalcao = async id => rpc("obter_endereco_cliente_balcao", {p_cliente_id:id});
+export const confirmarRetiradaBalcao = async id => rpc("confirmar_retirada_balcao", {p_pedido:id});
+export const buscarProdutoAdmin = async (id) => rpc("obter_produto_admin",{p_id:id});
+export const registrarVendaBalcao = async ({requisicao,produto,quantidade,clienteId,nome,forma,preco,referencia,verificado,retirada,endereco,tipoFrete}) => {
+  const id=await rpc("registrar_venda_balcao",{p_requisicao:requisicao,p_produto:produto,p_quantidade:Number(quantidade),
+    p_cliente_id:clienteId || null,p_cliente_nome:nome.trim(),p_forma:forma,p_preco_esperado:preco,p_referencia:verificado ? referencia.trim() : "",p_verificado:verificado===true,
+    p_retirada:retirada===true,p_endereco:retirada ? null : endereco,p_tipo_frete:tipoFrete});
+  if (!id) throw new Error("Venda não confirmada. Confira Gestão de vendas antes de repetir.");
+  limparCacheProdutos();
+  return id;
+};
+
+export const urlImagemProduto = caminho => caminho ? supabase.storage.from("produtos").getPublicUrl(caminho).data.publicUrl : "";
+export const validarImagemProduto = arquivo => {
+  const ext={"image/jpeg":"jpg","image/png":"png","image/webp":"webp"}[arquivo.type];
+  if (!ext || arquivo.size>5*1024*1024) throw new Error("Use imagens JPEG, PNG ou WebP de até 5 MB.");
+  return ext;
+};
+const uploadImagem = async (sku, arquivo) => {
+  const ext=validarImagemProduto(arquivo);
+  const caminho=`${sku}/edicao/${criarRequisicaoDespesa()}.${ext}`;
+  const {error}=await supabase.storage.from("produtos").upload(caminho,arquivo,{contentType:arquivo.type,upsert:false});
+  if (error) throw error;
+  return caminho;
+};
+export const editarProdutoAdmin = async ({produto, familia, dados, capaNova, galeria, extras}) => {
+  const payload={...dados};
+  // Não removemos objetos anteriores do Storage: eles podem ter sido referenciados e a rede pode falhar após o commit.
+  if (!familia.imagens_compartilhadas) {
+    const paths=[...galeria];
+    if (paths.length+extras.length>50) throw new Error("O limite é de 50 imagens adicionais.");
+    payload.image=capaNova ? await uploadImagem(produto.sku,capaNova) : produto.image;
+    for (const arquivo of extras) paths.push(await uploadImagem(produto.sku,arquivo));
+    payload.images=paths;
+  }
+  const id=await rpc("editar_produto_admin",{p_id:produto.id,p_original:produto,p_dados:payload});
+  if (!id) throw new Error("Não foi possível confirmar a alteração.");
+  limparCacheProdutos();
+  return id;
+};
+
+
+======================================================================
 ARQUIVO: src\services\pedidosService.js
 ======================================================================
 
@@ -13838,6 +15493,78 @@ export const atualizarEntregaPedido = async (pedidoId, previsao, motivo) => {
   });
   if (error) throw error;
   if (data !== true) throw new Error("A previsão não foi atualizada.");
+  return true;
+};
+
+// FINALIZAR SEPARAÇÃO E INICIAR ENTREGA (ADMIN/VENDAS)
+export const finalizarSeparacaoPedido = async (pedidoId, observacao = "") => {
+  const nota = (observacao ?? "").trim();
+  if (nota.length > 500) {
+    throw new Error("A observação deve ter até 500 caracteres.");
+  }
+  const { data, error } = await supabase.rpc("finalizar_separacao_pedido", {
+    p_pedido: pedidoId,
+    p_observacao: nota || null,
+  });
+  if (error) throw error;
+  if (data !== true) throw new Error("Não foi possível confirmar o envio.");
+  return true;
+};
+
+// CONFIRMAR ENTREGA (ADMIN/VENDAS)
+export const confirmarEntregaPedido = async (
+  pedidoId,
+  dataEntrega,
+  recebidoPor = "",
+  observacao = "",
+) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dataEntrega || "")) {
+    throw new Error("Informe uma data válida de entrega.");
+  }
+  const recebedor = (recebidoPor ?? "").trim();
+  const nota = (observacao ?? "").trim();
+  if (recebedor.length > 150 || nota.length > 500) {
+    throw new Error("Nome ou observação excedem o limite permitido.");
+  }
+  const { data, error } = await supabase.rpc("confirmar_entrega_pedido", {
+    p_pedido: pedidoId,
+    p_data_entrega: dataEntrega,
+    p_recebido_por: recebedor || null,
+    p_observacao: nota || null,
+  });
+  if (error) throw error;
+  if (data !== true) throw new Error("Não foi possível confirmar a entrega.");
+  return true;
+};
+
+// CONFIRMAR PAGAMENTO ADMINISTRATIVO (somente ADMIN no servidor)
+export const confirmarPagamentoManual = async (
+  pedidoId,
+  { origem, formaPagamento, observacao = "", referencia = "", verificado = false },
+) => {
+  if (!["simulado", "manual"].includes(origem)) {
+    throw new Error("Origem de pagamento inválida.");
+  }
+  if (!["pix", "cartao", "dinheiro", "transferencia", "boleto"].includes(formaPagamento)) {
+    throw new Error("Forma de pagamento inválida.");
+  }
+  if (observacao.trim().length > 500 || referencia.trim().length > 150) {
+    throw new Error("Observação ou referência excede o limite.");
+  }
+  if (origem === "manual" && (!verificado || !referencia.trim())) {
+    throw new Error("Confirme a conferência do recebimento real e informe a referência.");
+  }
+
+  const { data, error } = await supabase.rpc("confirmar_pagamento_manual", {
+    p_pedido: pedidoId,
+    p_origem: origem,
+    p_forma_pagamento: formaPagamento,
+    p_observacao: observacao.trim() || null,
+    p_referencia: origem === "manual" ? referencia.trim() : null,
+    p_recebimento_verificado: origem === "manual" && verificado === true,
+  });
+  if (error) throw error;
+  if (data !== true) throw new Error("Não foi possível confirmar o pagamento.");
   return true;
 };
 
@@ -14142,6 +15869,7 @@ export const cadastrarProduto = async (dados) => {
 
   const dadosProduto = {
     ...produto,
+    stock: 0,
 
     // Informações definidas pela família
     brand: familia.brand,

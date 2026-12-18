@@ -9,6 +9,7 @@ import {
   faReceipt,
   faFileCirclePlus,
   faLayerGroup,
+  faBox,
   faGear,
   faHandshake,
   faMoneyBillTrendUp,
@@ -160,6 +161,12 @@ const Header = () => {
       to: "/admin/produtos/novo",
       icon: faFileCirclePlus,
       texto: "Cadastro de produtos",
+    },
+    {
+      permissao: "PRODUTOS",
+      to: "/admin/estoque",
+      icon: faBox,
+      texto: "Gestão de estoque",
     },
     {
       permissao: "VENDAS",

@@ -23,14 +23,14 @@ const ResumoFinanceiro = ({ receitas, despesas, saldo, vendas }) => {
       fundo: "bg-green-100",
     },
     {
-      titulo: "Despesas",
+      titulo: "Despesas gerenciais",
       valor: formatarMoeda(despesas),
       icon: faArrowTrendDown,
       cor: "text-red-600",
       fundo: "bg-red-100",
     },
     {
-      titulo: "Saldo do período",
+      titulo: "Saldo gerencial",
       valor: formatarMoeda(saldo),
       icon: faWallet,
       cor: "text-blue-600",

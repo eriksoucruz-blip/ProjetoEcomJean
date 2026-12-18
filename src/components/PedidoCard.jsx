@@ -10,9 +10,14 @@ import {
   atualizarEntregaPedido,
   finalizarSeparacaoPedido,
   confirmarEntregaPedido,
+  confirmarPagamentoManual,
 } from "../services/pedidosService";
 
+import { confirmarRetiradaBalcao } from "../services/operacoesAdminService";
 import { useAlert } from "../contexts/AlertContext";
+import { useAuthContext } from "../contexts/AuthContext";
+import { FORMAS_PAGAMENTO } from "../services/financeiroService";
+import ConfirmacaoPagamentoModal from "./ConfirmacaoPagamentoModal";
 import { useLoading } from "../contexts/LoadingContext";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -287,6 +292,8 @@ const PedidoCard = ({
 
   const [ocupado, setOcupado] = useState(false);
   const [modalAvanco, setModalAvanco] = useState(null);
+  const [modalPagamento, setModalPagamento] = useState(false);
+  const fecharPagamento = useCallback(() => setModalPagamento(false), []);
   const [avancoConcluido, setAvancoConcluido] = useState(false);
   const fecharAvanco = useCallback(() => setModalAvanco(null), []);
   const [erro, setErro] = useState("");
@@ -342,8 +349,9 @@ const PedidoCard = ({
     };
   }, [modalCancelar, ocupado]);
 
-  const { alert } = useAlert();
-  const { showLoading, hideLoading } = useLoading();
+  const { alert, confirm } = useAlert();
+  const { usuario } = useAuthContext();
+  const { withLoading } = useLoading();
 
   // ========================================
   // PERMISSÕES
@@ -351,18 +359,34 @@ const PedidoCard = ({
 
   const cotar = administrativo && pedido.status === "aguardando_cotacao";
 
-  const separar = administrativo && pedido.status === "pagamento_confirmado";
+  const retiradaBalcao=pedido.canal_venda==="balcao" && pedido.endereco?.retirada===true;
+  const podeConfirmarRetirada=administrativo && retiradaBalcao && pedido.status==="pagamento_confirmado" && Boolean(pedido.pago_em);
+  const separar = administrativo && !retiradaBalcao && pedido.status === "pagamento_confirmado";
   const podeFinalizarSeparacao =
     administrativo && pedido.status === "em_separacao";
   const podeConfirmarEntrega =
     administrativo && pedido.status === "em_entrega";
+
+  const administrador = usuario?.isFuncionario === true &&
+    usuario?.permissoes?.includes("ADMIN");
+  const podeConfirmarPagamento =
+    administrativo && administrador &&
+    pedido.status === "aguardando_pagamento" && !pedido.pago_em;
+  const reservaPagamentoValida =
+    pedido.estoque_reservado === true &&
+    !pedido.estoque_liberado_em &&
+    Boolean(pedido.reserva_expira_em) &&
+    new Date(pedido.reserva_expira_em).getTime() > Date.now() &&
+    pedido.total != null &&
+    Number.isFinite(Number(pedido.total)) &&
+    Number(pedido.total) >= 0;
 
   const podeRecusar =
     administrativo &&
     ["aguardando_cotacao", "aguardando_pagamento"].includes(pedido.status) &&
     pedido.pago_em == null;
   const podeGerenciarEntrega =
-    administrativo &&
+    administrativo && !retiradaBalcao &&
     ["pagamento_confirmado", "em_separacao", "em_entrega"].includes(
       pedido.status,
     );
@@ -429,14 +453,9 @@ const PedidoCard = ({
     }
     setOcupado(true);
     setErroEntrega("");
-    showLoading("Atualizando previsão de entrega...");
     let sucesso = false;
     try {
-      await atualizarEntregaPedido(
-        pedido.id,
-        novaPrevisao,
-        motivoEntrega.trim(),
-      );
+      await withLoading(() => atualizarEntregaPedido(pedido.id, novaPrevisao, motivoEntrega.trim()), "Atualizando previsão de entrega...");
       sucesso = true;
       setModalEntrega(false);
       try {
@@ -448,7 +467,6 @@ const PedidoCard = ({
       console.error("Erro ao atualizar entrega:", error);
       setErroEntrega(error.message || "Não foi possível atualizar a entrega.");
     } finally {
-      hideLoading();
       setOcupado(false);
     }
     if (sucesso)
@@ -471,8 +489,57 @@ const PedidoCard = ({
   }).format(new Date());
 
   // ========================================
+  // CONFIRMAR PAGAMENTO ADMINISTRATIVO
+  // ========================================
+
+  const confirmarPagamento = async (dados) => {
+    if (!podeConfirmarPagamento || ocupado || avancoConcluido || !reservaPagamentoValida) {
+      throw new Error("Pedido indisponível para confirmação. Atualize a lista.");
+    }
+    setOcupado(true);
+    try {
+      await withLoading(() => confirmarPagamentoManual(pedido.id, dados), "Confirmando pagamento...");
+    } catch (error) {
+      console.error("Erro ao confirmar pagamento:", error);
+      setOcupado(false);
+      throw error;
+    }
+
+    // O pagamento já foi gravado e a reserva consumida de forma atômica.
+    setAvancoConcluido(true);
+    fecharPagamento();
+    try {
+      await onAtualizar?.();
+    } catch (error) {
+      console.error("Falha ao atualizar a lista:", error);
+    } finally {
+      setOcupado(false);
+    }
+    await alert({
+      tipo: "sucesso",
+      titulo: "Pagamento confirmado",
+      mensagem: retiradaBalcao ? "Recebimento registrado. Confirme a retirada após entregar o produto." : "O recebimento foi registrado e o pedido liberado para separação.",
+    });
+  };
+
+  // ========================================
   // FINALIZAR SEPARAÇÃO / CONFIRMAR ENTREGA
   // ========================================
+
+  const confirmarRetirada = async () => {
+    if (!podeConfirmarRetirada || ocupado || avancoConcluido) return;
+    setOcupado(true);
+    try {
+      if (!await confirm({titulo:"Confirmar retirada?",mensagem:"Confirme somente após entregar o produto ao cliente.",textoConfirmar:"Confirmar retirada",textoCancelar:"Voltar"})) return;
+      const ok=await withLoading(()=>confirmarRetiradaBalcao(pedido.id),"Registrando retirada...");
+      if(ok!==true)throw new Error("Retirada não confirmada.");
+      setAvancoConcluido(true);
+      await onAtualizar?.();
+      await alert({tipo:"sucesso",titulo:"Retirada confirmada",mensagem:"Pedido entregue."});
+    } catch(error) {
+      await alert({tipo:"erro",titulo:"Não foi possível concluir a ação",mensagem:error.message+" Confira a lista antes de repetir."});
+    } finally {setOcupado(false);}
+  };
 
   const confirmarAvanco = async ({ dataEntrega, recebidoPor, observacao }) => {
     if (ocupado || avancoConcluido) {
@@ -488,8 +555,7 @@ const PedidoCard = ({
     }
     setOcupado(true);
     try {
-      if (envio) await finalizarSeparacaoPedido(pedido.id, observacao);
-      else await confirmarEntregaPedido(pedido.id, dataEntrega, recebidoPor, observacao);
+      await withLoading(() => envio ? finalizarSeparacaoPedido(pedido.id, observacao) : confirmarEntregaPedido(pedido.id, dataEntrega, recebidoPor, observacao), envio ? "Registrando envio..." : "Confirmando entrega...");
     } catch (error) {
       console.error("Erro ao atualizar etapa do pedido:", error);
       setOcupado(false);
@@ -537,9 +603,9 @@ const PedidoCard = ({
           throw new Error("Informe o valor do frete.");
         }
 
-        await cotarFretePedido(pedido.id, Number(frete), previsao);
+        await withLoading(() => cotarFretePedido(pedido.id, Number(frete), previsao), "Salvando cotação e reservando estoque...");
       } else if (separar) {
-        await confirmarSeparacaoPedido(pedido.id, previsao);
+        await withLoading(() => confirmarSeparacaoPedido(pedido.id, previsao), "Confirmando separação...");
       }
 
       await onAtualizar?.();
@@ -579,17 +645,12 @@ const PedidoCard = ({
     }
     setOcupado(true);
     setErroCancelamento("");
-    showLoading(
-      modoModal === "cliente"
-        ? "Cancelando pedido e liberando estoque..."
-        : "Recusando pedido...",
-    );
     let erroOperacao = null;
     let cancelou = false;
     try {
       const operacao =
         modoModal === "cliente" ? cancelarPedidoCliente : recusarPedidoVendedor;
-      const sucesso = await operacao(pedido.id, motivo, observacao.trim());
+      const sucesso = await withLoading(() => operacao(pedido.id, motivo, observacao.trim()), modoModal === "cliente" ? "Cancelando pedido e liberando estoque..." : "Recusando pedido...");
       if (!sucesso) throw new Error("Não foi possível concluir a operação.");
       cancelou = true;
       setModalCancelar(false);
@@ -602,7 +663,6 @@ const PedidoCard = ({
       console.error("Erro ao cancelar pedido:", error);
       erroOperacao = error.message || "Não foi possível concluir a operação.";
     } finally {
-      hideLoading();
       setOcupado(false);
     }
     if (erroOperacao) {
@@ -670,16 +730,13 @@ const PedidoCard = ({
       {/* ENDEREÇO E VALORES */}
 
       <div className="border-t border-slate-200 pt-2 text-sm space-y-1">
-        <p>
-          Destino: {pedido.endereco?.cidade} - {pedido.endereco?.estado} · CEP{" "}
-          {pedido.endereco?.cep}
-        </p>
-
-        {administrativo && (
-          <p>
-            {pedido.endereco?.rua}, {pedido.endereco?.numero} ·{" "}
-            {pedido.endereco?.bairro} {pedido.endereco?.complemento}
-          </p>
+        {retiradaBalcao ? (
+          <p className="font-medium">Venda de balcão · retirada no local</p>
+        ) : (
+          <>
+            <p>Destino: {pedido.endereco?.cidade} - {pedido.endereco?.estado} · CEP {pedido.endereco?.cep}</p>
+            {administrativo && <p>{pedido.endereco?.rua}, {pedido.endereco?.numero} · {pedido.endereco?.bairro} {pedido.endereco?.complemento}</p>}
+          </>
         )}
 
         <p>Subtotal: {moeda(pedido.subtotal)}</p>
@@ -693,12 +750,30 @@ const PedidoCard = ({
               : moeda(pedido.frete)}
         </p>
 
-        <p>Previsão de entrega: {dataBR(pedido.previsao_entrega)}</p>
+        {!retiradaBalcao && <p>Previsão de entrega: {dataBR(pedido.previsao_entrega)}</p>}
 
         <p className="text-lg font-bold text-green-700">
           Total: {moeda(pedido.total)}
         </p>
       </div>
+
+      {pedido.pago_em && (
+        <section className="border-t border-slate-200 pt-3 text-sm space-y-1">
+          <p className="font-semibold text-green-700">
+            {pedido.pagamento_origem === "simulado" ? "Registro anterior · fora do financeiro" : "Pagamento confirmado"}
+          </p>
+          <p>Registrado em: {formatarDataHora(pedido.pago_em)}</p>
+          {pedido.forma_pagamento_recebida && (
+            <p>Forma de pagamento: {FORMAS_PAGAMENTO[pedido.forma_pagamento_recebida] || pedido.forma_pagamento_recebida}</p>
+          )}
+          {administrativo && pedido.pagamento_origem === "manual" && (
+            <p>Recebimento confirmado manualmente.</p>
+          )}
+          {administrativo && !pedido.pagamento_origem && (
+            <p className="text-amber-700">Registro anterior sem classificação financeira.</p>
+          )}
+        </section>
+      )}
 
       {/* REGISTROS DE ENVIO E ENTREGA */}
       {(pedido.enviado_em || pedido.entregue_em || pedido.data_entrega_efetiva) && (
@@ -791,18 +866,36 @@ const PedidoCard = ({
         </div>
       )}
 
-      {podeRecusar && (
-        <div className="border-t border-slate-200 pt-3">
-          <button
-            type="button"
-            onClick={() => abrirCancelamento("vendedor")}
-            disabled={ocupado}
-            className="border border-red-500 text-red-600 hover:bg-red-500/10 rounded-lg px-4 py-2 text-sm font-medium transition disabled:opacity-50"
-          >
-            Recusar pedido
-          </button>
+      {(podeRecusar || podeConfirmarPagamento) && (
+        <div className="border-t border-slate-200 pt-3 space-y-2">
+          <div className="flex flex-wrap gap-2">
+            {podeRecusar && (
+              <button
+                type="button"
+                onClick={() => abrirCancelamento("vendedor")}
+                disabled={ocupado || avancoConcluido}
+                className="border border-red-500 text-red-600 hover:bg-red-500/10 rounded-lg px-4 py-2 text-sm font-medium transition disabled:opacity-50"
+              >
+                Recusar pedido
+              </button>
+            )}
+            {podeConfirmarPagamento && (
+              <button type="button" onClick={() => setModalPagamento(true)}
+                disabled={ocupado || avancoConcluido || !reservaPagamentoValida}
+                className="bg-green-700 hover:bg-green-800 rounded-lg px-4 py-2 text-sm font-medium text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                Confirmar pagamento
+              </button>
+            )}
+          </div>
+          {podeConfirmarPagamento && !reservaPagamentoValida && (
+            <p className="text-sm text-amber-700">
+              Reserva indisponível, expirada ou valor inválido. Atualize a lista antes de confirmar.
+            </p>
+          )}
         </div>
       )}
+      {podeConfirmarRetirada && <button type="button" disabled={ocupado||avancoConcluido} onClick={confirmarRetirada}
+        className="rounded-lg bg-green-700 hover:bg-green-800 text-white px-4 py-2 text-sm font-medium disabled:opacity-50">Confirmar retirada no balcão</button>}
       {(podeGerenciarEntrega || podeFinalizarSeparacao || podeConfirmarEntrega) && (
         <div className="flex flex-wrap gap-2">
           {podeGerenciarEntrega && (
@@ -881,6 +974,13 @@ const PedidoCard = ({
                 : "Confirmar separação"}
           </button>
         </form>
+      )}
+      {modalPagamento && (
+        <ConfirmacaoPagamentoModal
+          pedido={pedido}
+          onFechar={fecharPagamento}
+          onConfirmar={confirmarPagamento}
+        />
       )}
       {modalAvanco && (
         <ModalAvancoPedido

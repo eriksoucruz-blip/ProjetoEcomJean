@@ -1,5 +1,7 @@
+
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useLoading } from "../contexts/LoadingContext";
 import { useAuthContext } from "../contexts/AuthContext";
 
 import { listarPedidos, STATUS_PEDIDO } from "../services/pedidosService";
@@ -8,6 +10,7 @@ import PedidoCard from "./PedidoCard";
 
 const ListaPedidos = ({ administrativo = false }) => {
   const { usuario, loadingAuth } = useAuthContext();
+  const { withLoading } = useLoading();
 
   const id = usuario?.id;
 
@@ -39,7 +42,7 @@ const ListaPedidos = ({ administrativo = false }) => {
     }));
 
     try {
-      const pedidos = await listarPedidos(administrativo ? null : id);
+      const pedidos = await withLoading(() => listarPedidos(administrativo ? null : id), "Consultando pedidos...");
 
       if (v === versao.current) {
         setEstado({
@@ -60,7 +63,7 @@ const ListaPedidos = ({ administrativo = false }) => {
         }));
       }
     }
-  }, [id, administrativo]);
+  }, [id, administrativo, withLoading]);
 
   // ==========================================
   // ATUALIZAÇÃO AUTOMÁTICA

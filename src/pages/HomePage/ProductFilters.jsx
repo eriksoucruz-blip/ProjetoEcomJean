@@ -1,3 +1,4 @@
+
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import ThemeToggle from "../../components/Cabeçalho/ThemeToggle";
@@ -120,8 +121,8 @@ const ProductFilters = () => {
       texto: "Relógios",
     },
     {
-      valor: "Semijoias",
-      texto: "Semijoias",
+      valor: "Acessórios",
+      texto: "Acessórios",
     },
   ];
 

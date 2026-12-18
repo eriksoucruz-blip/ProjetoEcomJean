@@ -1,3 +1,4 @@
+
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -107,7 +108,7 @@ const Checkout = () => {
 
   const { usuario, loadingAuth } = useAuthContext();
 
-  const { showLoading, hideLoading } = useLoading();
+  const { showLoading, hideLoading, withLoading } = useLoading();
 
   const loadingRef = useRef({
     showLoading,
@@ -491,10 +492,10 @@ const Checkout = () => {
         };
       }
 
-      const pedido = await criarPedido({
+      const pedido = await withLoading(() => criarPedido({
         ...dados,
         requisicaoId: tentativaRef.current.id,
-      });
+      }), "Registrando pedido...");
 
       if (usuarioAtualRef.current !== usuarioId) return;
 

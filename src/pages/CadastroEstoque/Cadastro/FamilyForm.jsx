@@ -1,3 +1,4 @@
+
 import { useState, useRef } from "react";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -27,7 +28,7 @@ const estadoInicial = {
 
 const tiposProduto = {
   Relógios: ["Analógico", "Digital", "Híbrido"],
-  Semijoias: [
+  Acessórios: [
     "Anel",
     "Colar",
     "Pulseira",
@@ -247,7 +248,7 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
 
               <option value="Relógios">Relógios</option>
 
-              <option value="Semijoias">Semijoias</option>
+              <option value="Acessórios">Acessórios</option>
             </select>
           </div>
 
@@ -303,9 +304,9 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
             <span className="font-medium">Cor</span>
           </label>
 
-          {/* TAMANHO - SOMENTE SEMIJOIAS */}
+          {/* TAMANHO - SOMENTE ACESSÓRIOS */}
 
-          {familia.category === "Semijoias" && (
+          {familia.category === "Acessórios" && (
             <label className="flex items-center gap-3 cursor-pointer">
               <input
                 type="checkbox"
