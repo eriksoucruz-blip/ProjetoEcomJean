@@ -10,6 +10,9 @@ const formatarPreco = (valor) =>
 const CheckoutSummary = ({
   modo = "valores",
   subtotal = 0,
+  subtotalOriginal = 0,
+  descontoPix = 0,
+  precosValidos = true,
   frete = null,
   total = null,
   resultadoFrete = {
@@ -54,10 +57,22 @@ const CheckoutSummary = ({
   if (modo === "valores") {
     return (
       <div className="border-t border-slate-200 p-4 space-y-2 text-sm shrink-0">
+        {descontoPix > 0 && (
+          <>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-600">Produtos (preço normal)</span>
+              <span className="font-medium">{formatarPreco(subtotalOriginal)}</span>
+            </div>
+            <div className="flex justify-between gap-2 text-green-700">
+              <span>Desconto no Pix</span>
+              <span className="font-medium">− {formatarPreco(descontoPix)}</span>
+            </div>
+          </>
+        )}
         <div className="flex justify-between">
           <span className="text-slate-600">Subtotal</span>
           <span className="font-medium text-slate-900">
-            {formatarPreco(subtotal)}
+            {precosValidos ? formatarPreco(subtotal) : "—"}
           </span>
         </div>
         <div className="flex justify-between gap-2">
@@ -93,7 +108,7 @@ const CheckoutSummary = ({
               {totalConfirmado ? "Total do pedido" : "Subtotal dos produtos"}
             </p>
             <p className="text-xl md:text-2xl font-bold text-green-700">
-              {formatarPreco(totalConfirmado ? total : subtotal)}
+              {precosValidos ? formatarPreco(totalConfirmado ? total : subtotal) : "—"}
             </p>
             {cotacao && (
               <p className="text-xs text-amber-700">
@@ -108,6 +123,11 @@ const CheckoutSummary = ({
             {!produtosCompletos && (
               <p className="text-xs text-red-600 mt-1">
                 Revise os produtos do carrinho.
+              </p>
+            )}
+            {!precosValidos && (
+              <p className="text-xs text-red-600 mt-1">
+                Confira os preços dos produtos antes de finalizar.
               </p>
             )}
             {!estoqueValido && (

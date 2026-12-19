@@ -1,165 +1,131 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-
 import { buscarVariacoesFamilia } from "../../services/produtosService";
 
 const ProductVariantSelector = ({ product }) => {
   const navigate = useNavigate();
-
   const [variacoes, setVariacoes] = useState([]);
+  const [nomes, setNomes] = useState({});
   const [carregando, setCarregando] = useState(false);
-  const [erro, setErro] = useState(null);
-
+  const [erro, setErro] = useState("");
   const familia = product.familia;
+  const slugs = Object.entries(familia?.atributos_configurados || {})
+    .filter(([, habilitado]) => habilitado === true)
+    .map(([slug]) => slug);
+  const chave = slugs.join("|");
 
-  // Carrega os SKUs da mesma família
   useEffect(() => {
-    if (!product.familia_id || !familia) {
-      setVariacoes([]);
-      return;
-    }
-
     let ativo = true;
-
-    const carregarVariacoes = async () => {
-      setCarregando(true);
-      setErro(null);
-      setVariacoes([]);
-
-      try {
-        const dados = await buscarVariacoesFamilia(product.familia_id);
-
-        if (ativo) {
-          setVariacoes(dados);
-        }
-      } catch (error) {
-        console.error("Erro ao buscar variações:", error);
-
-        if (ativo) {
-          setErro("Não foi possível carregar as variações.");
-        }
-      } finally {
-        if (ativo) {
-          setCarregando(false);
-        }
-      }
-    };
-
-    carregarVariacoes();
-
+    setVariacoes([]);
+    setErro("");
+    if (!product.familia_id || !familia) return;
+    setCarregando(true);
+    Promise.all([
+      buscarVariacoesFamilia(product.familia_id),
+      import("../../lib/supabase").then(async ({ supabase }) => {
+        if (!slugs.length) return [];
+        const { data, error } = await supabase
+          .from("atributos_produtos")
+          .select("slug,nome")
+          .in("slug", slugs);
+        if (error) throw error;
+        return data || [];
+      }),
+    ])
+      .then(([itens, catalogo]) => {
+        if (!ativo) return;
+        setVariacoes(itens);
+        setNomes(Object.fromEntries(catalogo.map((a) => [a.slug, a.nome])));
+      })
+      .catch((e) => {
+        if (ativo) setErro(e.message || "Não foi possível carregar as opções.");
+      })
+      .finally(() => {
+        if (ativo) setCarregando(false);
+      });
     return () => {
       ativo = false;
     };
-  }, [product.familia_id, familia?.id]);
+  }, [product.familia_id, familia?.id, chave]);
 
-  if (!familia) return null;
-
-  // Campos definidos pela família
-  const atributos = [
-    {
-      campo: "color",
-      titulo: "Cor",
-      habilitado: familia.varia_cor,
-    },
-    {
-      campo: "tamanho",
-      titulo: "Tamanho",
-      habilitado: familia.varia_tamanho,
-    },
-    {
-      campo: "caseMaterial",
-      titulo: "Material da caixa",
-      habilitado: familia.varia_material_caixa,
-    },
-    {
-      campo: "strapMaterial",
-      titulo: "Material da pulseira",
-      habilitado: familia.varia_material_pulseira,
-    },
-  ].filter((atributo) => atributo.habilitado);
-
-  if (atributos.length === 0) return null;
-
-  // Seleciona uma combinação existente
-  const selecionarVariacao = (campo, valor) => {
-    const atributosRestantes = atributos.filter(
-      (atributo) => atributo.campo !== campo,
+  if (!familia || !slugs.length) return null;
+  const valoresProduto = product.atributos_valores || {};
+  const selecionar = (slug, valor) => {
+    const candidatos = variacoes.filter(
+      (item) => item.atributos_valores?.[slug] === valor,
     );
-
-    // Prioriza manter as outras características selecionadas
-    const encontrada = variacoes.find(
-      (item) =>
-        item[campo] === valor &&
-        atributosRestantes.every(
-          (atributo) => item[atributo.campo] === product[atributo.campo],
-        ),
-    );
-
-    // Se não existir a combinação, seleciona outra disponível
-    const alternativa = variacoes.find((item) => item[campo] === valor);
-
-    const destino = encontrada || alternativa;
-
-    if (!destino || destino.id === product.id) return;
-
-    navigate(`/ProdutoSelect/${destino.id}`);
+    const pontuacao = (item) =>
+      slugs.filter(
+        (outro) =>
+          outro !== slug &&
+          item.atributos_valores?.[outro] === valoresProduto[outro],
+      ).length;
+    const destino = [...candidatos].sort(
+      (a, b) =>
+        pontuacao(b) - pontuacao(a) ||
+        Number(b.stock > 0) - Number(a.stock > 0),
+    )[0];
+    if (destino && destino.id !== product.id)
+      navigate(`/ProdutoSelect/${destino.id}`);
   };
+  // Exibir somente atributos com duas ou mais opções distintas.
+  // Os atributos fixos continuam disponíveis nas especificações do produto.
+  const opcoesVisiveis = slugs
+    .map((slug) => ({
+      slug,
+      valores: [
+        ...new Set(
+          variacoes
+            .map((item) => item.atributos_valores?.[slug])
+            .filter(Boolean),
+        ),
+      ],
+    }))
+    .filter(({ valores }) => valores.length > 1);
+
+  if (!carregando && !erro && opcoesVisiveis.length === 0) return null;
 
   return (
-    <div className="w-full bg-white border border-slate-200 rounded-lg p-3 space-y-3">
+    <section className="w-full bg-white border border-slate-200 rounded-lg p-3 space-y-3">
       <h2 className="text-sm font-semibold text-slate-900">
         Opções disponíveis
       </h2>
-
       {carregando && (
-        <p className="text-sm text-slate-500">Carregando opções...</p>
+        <p role="status" className="text-sm">
+          Carregando opções...
+        </p>
       )}
-
       {erro && (
         <p role="alert" className="text-sm text-red-600">
           {erro}
         </p>
       )}
-
       {!carregando &&
         !erro &&
-        variacoes.length > 0 &&
-        atributos.map((atributo) => {
-          // Valores únicos da característica
-          const valores = [
-            ...new Set(
-              variacoes.map((item) => item[atributo.campo]).filter(Boolean),
-            ),
-          ];
-
-          if (valores.length === 0) return null;
-
+        opcoesVisiveis.map(({ slug, valores }) => {
+          const atual = valoresProduto[slug];
           return (
-            <div key={atributo.campo}>
+            <div key={slug}>
               <p className="text-sm font-medium text-slate-700 mb-2">
-                {atributo.titulo}:
+                {nomes[slug] || slug}:
                 <span className="ml-2 text-slate-900">
-                  {product[atributo.campo] || "Não informado"}
+                  {atual || "Não informado"}
                 </span>
               </p>
-
               <div className="flex flex-wrap gap-2">
                 {valores.map((valor) => {
-                  const selecionado = product[atributo.campo] === valor;
-
+                  const selecionado = atual === valor;
                   const disponivel = variacoes.some(
-                    (item) => item[atributo.campo] === valor && item.stock > 0,
+                    (p) => p.atributos_valores?.[slug] === valor && p.stock > 0,
                   );
-
                   return (
                     <button
                       key={valor}
                       type="button"
-                      onClick={() => selecionarVariacao(atributo.campo, valor)}
                       aria-pressed={selecionado}
+                      onClick={() => selecionar(slug, valor)}
                       className={`px-4 py-2 rounded-lg border-2
-                        text-sm font-medium cursor-pointer
-                        transition duration-200
+                        text-sm font-medium cursor-pointer transition duration-200
                         ${
                           selecionado
                             ? "border-blue-600 bg-blue-50 text-blue-700"
@@ -167,7 +133,6 @@ const ProductVariantSelector = ({ product }) => {
                         }`}
                     >
                       {valor}
-
                       {!disponivel && (
                         <span className="ml-2 text-xs text-red-500">
                           Esgotado
@@ -180,8 +145,7 @@ const ProductVariantSelector = ({ product }) => {
             </div>
           );
         })}
-    </div>
+    </section>
   );
 };
-
 export default ProductVariantSelector;

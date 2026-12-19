@@ -1,5 +1,4 @@
-
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
@@ -12,6 +11,10 @@ import { useAlert } from "../../../contexts/AlertContext";
 import { cadastrarFamilia } from "../../../services/familiasService";
 
 import ProductImages from "./ProductImages";
+import {
+  listarCategoriasAtivas,
+  listarTiposAtivosCategoria,
+} from "../../../services/categoriasService";
 
 const estadoInicial = {
   nome: "",
@@ -24,25 +27,111 @@ const estadoInicial = {
   varia_material_caixa: false,
   varia_material_pulseira: false,
   ativo: true,
-};
-
-const tiposProduto = {
-  Relógios: ["Analógico", "Digital", "Híbrido"],
-  Acessórios: [
-    "Anel",
-    "Colar",
-    "Pulseira",
-    "Brinco",
-    "Tornozeleira",
-    "Conjunto",
-    "Pingente",
-  ],
+  atributos_configurados: {},
 };
 
 const FamilyForm = ({ onSuccess, onCancel }) => {
   const [familia, setFamilia] = useState(estadoInicial);
   const [salvando, setSalvando] = useState(false);
+  const [categorias, setCategorias] = useState([]);
+  const [tipos, setTipos] = useState([]);
+  const [carregandoCategorias, setCarregandoCategorias] = useState(true);
+  const [carregandoTipos, setCarregandoTipos] = useState(false);
+  const [erroCatalogo, setErroCatalogo] = useState("");
+  useEffect(() => {
+    let ativo = true;
+    listarCategoriasAtivas()
+      .then((d) => {
+        if (ativo) setCategorias(d);
+      })
+      .catch((e) => {
+        if (ativo)
+          setErroCatalogo(e.message || "Erro ao consultar categorias.");
+      })
+      .finally(() => {
+        if (ativo) setCarregandoCategorias(false);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, []);
+  const categoriaSelecionada = categorias.find(
+    (c) => c.nome === familia.category,
+  );
+  useEffect(() => {
+    let ativo = true;
+    setTipos([]);
+    if (!categoriaSelecionada?.id) {
+      setCarregandoTipos(false);
+      return;
+    }
+    setCarregandoTipos(true);
+    setErroCatalogo("");
+    listarTiposAtivosCategoria(categoriaSelecionada.id)
+      .then((d) => {
+        if (ativo) setTipos(d);
+      })
+      .catch((e) => {
+        if (ativo) setErroCatalogo(e.message || "Erro ao consultar tipos.");
+      })
+      .finally(() => {
+        if (ativo) setCarregandoTipos(false);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [categoriaSelecionada?.id]);
 
+  const [atributos, setAtributos] = useState([]);
+  const [carregandoAtributos, setCarregandoAtributos] = useState(false);
+  useEffect(() => {
+    let ativo = true;
+    setAtributos([]);
+    if (!categoriaSelecionada?.id) return;
+    setCarregandoAtributos(true);
+    supabase
+      .from("categoria_atributos")
+      .select(
+        "atributo_id, obrigatorio, atributo:atributos_produtos(id,nome,slug,ativo,ordem)",
+      )
+      .eq("categoria_id", categoriaSelecionada.id)
+      .eq("disponivel", true)
+      .then(({ data, error }) => {
+        if (error) throw error;
+        if (ativo)
+          setAtributos(
+            (data || [])
+              .filter((x) => x.atributo?.ativo)
+              .sort((a, b) => a.atributo.ordem - b.atributo.ordem),
+          );
+      })
+      .catch((e) => {
+        if (ativo)
+          setErroCatalogo(e.message || "Erro ao carregar características.");
+      })
+      .finally(() => {
+        if (ativo) setCarregandoAtributos(false);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [categoriaSelecionada?.id]);
+  const camposLegados = {
+    cor: "varia_cor",
+    tamanho: "varia_tamanho",
+    "material-caixa": "varia_material_caixa",
+    "material-pulseira": "varia_material_pulseira",
+  };
+  const alterarAtributo = (slug, marcado) => {
+    setFamilia((anterior) => ({
+      ...anterior,
+      atributos_configurados: {
+        ...anterior.atributos_configurados,
+        [slug]: marcado,
+      },
+      ...(camposLegados[slug] ? { [camposLegados[slug]]: marcado } : {}),
+    }));
+  };
   const [imagemCapa, setImagemCapa] = useState(null);
   const [imagensExtras, setImagensExtras] = useState([]);
 
@@ -90,6 +179,7 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
           varia_cor: false,
           varia_material_caixa: false,
           varia_material_pulseira: false,
+          atributos_configurados: {},
         };
       }
 
@@ -110,7 +200,12 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
     const nome = familia.nome.trim();
     const brand = familia.brand.trim();
 
-    if (!nome || !brand || !familia.category || !familia.tipo) {
+    if (
+      !nome ||
+      !brand ||
+      !categoriaSelecionada ||
+      !tipos.some((t) => t.nome === familia.tipo)
+    ) {
       await alert({
         tipo: "aviso",
         titulo: "Campos obrigatórios",
@@ -119,6 +214,21 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
       return;
     }
 
+    if (
+      carregandoCategorias ||
+      carregandoTipos ||
+      carregandoAtributos ||
+      erroCatalogo
+    )
+      return;
+    if (familia.imagens_compartilhadas && !imagemCapa) {
+      await alert({
+        tipo: "aviso",
+        titulo: "Imagem obrigatória",
+        mensagem: "Selecione a imagem de capa da família.",
+      });
+      return;
+    }
     const confirmado = await confirm({
       titulo: "Confirmar cadastro",
       mensagem: `Deseja cadastrar a família "${nome}"?`,
@@ -141,16 +251,6 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
         imagemCapa,
         imagensExtras,
       );
-
-      if (familia.imagens_compartilhadas && !imagemCapa) {
-        await alert({
-          tipo: "aviso",
-          titulo: "Imagem obrigatória",
-          mensagem: "Selecione a imagem de capa da família.",
-        });
-
-        return;
-      }
 
       hideLoading();
 
@@ -242,13 +342,20 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
               value={familia.category}
               onChange={atualizarCampo}
               className={inputClass}
+              disabled={carregandoCategorias || salvando}
               required
             >
-              <option value="">Selecione a categoria</option>
+              <option value="">
+                {carregandoCategorias
+                  ? "Carregando categorias..."
+                  : "Selecione a categoria"}
+              </option>
 
-              <option value="Relógios">Relógios</option>
-
-              <option value="Acessórios">Acessórios</option>
+              {categorias.map((categoria) => (
+                <option key={categoria.id} value={categoria.nome}>
+                  {categoria.nome}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -262,14 +369,14 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
               value={familia.tipo}
               onChange={atualizarCampo}
               className={inputClass}
-              disabled={!familia.category}
+              disabled={!familia.category || carregandoTipos}
               required
             >
               <option value="">Selecione o tipo</option>
 
-              {(tiposProduto[familia.category] || []).map((tipo) => (
-                <option key={tipo} value={tipo}>
-                  {tipo}
+              {tipos.map((t) => (
+                <option key={t.id} value={t.nome}>
+                  {t.nome}
                 </option>
               ))}
             </select>
@@ -289,68 +396,38 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
           desta família.
         </p>
 
+        {carregandoAtributos && (
+          <p role="status" className="text-sm text-slate-500">
+            Carregando características...
+          </p>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* COR - AMBAS AS CATEGORIAS */}
-
-          <label className="flex items-center gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              name="varia_cor"
-              checked={familia.varia_cor}
-              onChange={atualizarCampo}
-              className="w-5 h-5 accent-blue-600"
-            />
-
-            <span className="font-medium">Cor</span>
-          </label>
-
-          {/* TAMANHO - SOMENTE ACESSÓRIOS */}
-
-          {familia.category === "Acessórios" && (
-            <label className="flex items-center gap-3 cursor-pointer">
+          {atributos.map(({ atributo, obrigatorio }) => (
+            <label
+              key={atributo.id}
+              className="flex items-center gap-3 cursor-pointer"
+            >
               <input
                 type="checkbox"
-                name="varia_tamanho"
-                checked={familia.varia_tamanho}
-                onChange={atualizarCampo}
+                checked={familia.atributos_configurados[atributo.slug] === true}
+                onChange={(e) =>
+                  alterarAtributo(atributo.slug, e.target.checked)
+                }
                 className="w-5 h-5 accent-blue-600"
               />
-
-              <span className="font-medium">Tamanho / comprimento</span>
+              <span className="font-medium">
+                {atributo.nome}
+                {obrigatorio ? " (obrigatório no produto)" : ""}
+              </span>
             </label>
-          )}
-
-          {/* MATERIAL DA CAIXA - RELÓGIOS */}
-
-          {familia.category === "Relógios" && (
-            <label className="flex items-center gap-3 cursor-pointer">
-              <input
-                type="checkbox"
-                name="varia_material_caixa"
-                checked={familia.varia_material_caixa}
-                onChange={atualizarCampo}
-                className="w-5 h-5 accent-blue-600"
-              />
-
-              <span className="font-medium">Material da caixa</span>
-            </label>
-          )}
-
-          {/* MATERIAL DA PULSEIRA - RELÓGIOS */}
-
-          {familia.category === "Relógios" && (
-            <label className="flex items-center gap-3 cursor-pointer">
-              <input
-                type="checkbox"
-                name="varia_material_pulseira"
-                checked={familia.varia_material_pulseira}
-                onChange={atualizarCampo}
-                className="w-5 h-5 accent-blue-600"
-              />
-
-              <span className="font-medium">Material da pulseira</span>
-            </label>
-          )}
+          ))}
+          {!carregandoAtributos &&
+            familia.category &&
+            atributos.length === 0 && (
+              <p className="text-sm text-slate-500">
+                Nenhuma característica habilitada para esta categoria.
+              </p>
+            )}
         </div>
 
         {/* STATUS */}
@@ -507,7 +584,13 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
 
         <button
           type="submit"
-          disabled={salvando}
+          disabled={
+            salvando ||
+            carregandoCategorias ||
+            carregandoTipos ||
+            carregandoAtributos ||
+            !!erroCatalogo
+          }
           className="bg-slate-950 hover:bg-slate-700 text-white px-8 py-3 rounded-lg flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <FontAwesomeIcon icon={faFloppyDisk} />

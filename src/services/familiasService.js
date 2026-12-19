@@ -38,10 +38,24 @@ export const cadastrarFamilia = async (
     imagensExtras.forEach(extensaoImagem);
   }
 
+  // Enviar somente campos existentes na tabela e manter os legados sincronizados.
+  const atributos = dadosFamilia.atributos_configurados || {};
+  const dados = {
+    ...dadosFamilia,
+    atributos_configurados: Object.fromEntries(
+      Object.entries(atributos).filter(
+        ([, selecionado]) => selecionado === true,
+      ),
+    ),
+    varia_cor: atributos.cor === true,
+    varia_tamanho: atributos.tamanho === true,
+    varia_material_caixa: atributos["material-caixa"] === true,
+    varia_material_pulseira: atributos["material-pulseira"] === true,
+  };
   // 1. Cadastrar família
   const { data: familia, error: erroCadastro } = await supabase
     .from("familias_produtos")
-    .insert(dadosFamilia)
+    .insert(dados)
     .select()
     .single();
 

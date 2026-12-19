@@ -1,4 +1,3 @@
-
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -14,6 +13,7 @@ import { useAuthContext } from "../../contexts/AuthContext";
 
 import { buscarProdutosCarrinho } from "../../services/produtosService";
 import { criarPedido } from "../../services/pedidosService";
+import { calcularValoresProduto, calcularTotaisVenda } from "../../utils/precosVenda";
 
 import {
   consultarFretePorCep,
@@ -239,20 +239,25 @@ const Checkout = () => {
   // ========================================
 
   const produtos = produtosBanco
-    .map((produto) => ({
-      ...produto,
-      quantidade: Number(cartItems[produto.id] || 0),
-    }))
+    .map((produto) => {
+      const quantidade = Number(cartItems[produto.id] || 0);
+      return {
+        ...produto,
+        quantidade,
+        valoresVenda: calcularValoresProduto(produto, pagamento, quantidade),
+      };
+    })
     .filter((produto) => produto.quantidade > 0);
 
   // ========================================
   // CALCULAR VALORES
   // ========================================
 
-  const subtotal = produtos.reduce(
-    (total, produto) => total + Number(produto.price) * produto.quantidade,
-    0,
-  );
+  const totaisVenda = calcularTotaisVenda(produtos);
+  const precosValidos = totaisVenda !== null;
+  const subtotal = totaisVenda?.subtotal ?? 0;
+  const subtotalOriginal = totaisVenda?.subtotalOriginal ?? 0;
+  const descontoPix = totaisVenda?.descontoPix ?? 0;
 
   const quantidadeTotal = produtos.reduce(
     (total, produto) => total + produto.quantidade,
@@ -399,6 +404,7 @@ const Checkout = () => {
     !enviandoPedido &&
     !erroProdutos &&
     produtosCompletos &&
+    precosValidos &&
     produtos.length > 0 &&
     enderecoValido &&
     estoqueValido;
@@ -855,6 +861,9 @@ const Checkout = () => {
             <CheckoutSummary
               modo="valores"
               subtotal={subtotal}
+              subtotalOriginal={subtotalOriginal}
+              descontoPix={descontoPix}
+              precosValidos={precosValidos}
               frete={frete}
               resultadoFrete={resultadoFrete}
               onTentarFrete={tentarFreteNovamente}
@@ -896,6 +905,7 @@ const Checkout = () => {
         modo="rodape"
         total={total}
         subtotal={subtotal}
+        precosValidos={precosValidos}
         resultadoFrete={resultadoFrete}
         podeSolicitarCotacao={podeSolicitarCotacao}
         onSolicitarCotacao={solicitarCotacao}

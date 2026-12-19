@@ -7,12 +7,14 @@ import {
   faTruckFast,
   faCalendarXmark,
   faGear,
+  faLayerGroup,
 } from "@fortawesome/free-solid-svg-icons";
 
 // COMPONENTES ADMINISTRATIVOS
 import UsuariosAdmin from "./UsuariosAdmin";
 import CidadesEntrega from "./CidadesEntrega";
 import RegrasEntrega from "./RegrasEntrega";
+import CategoriasProdutos from "../CadastroEstoque/Categorias/CategoriasProdutos";
 
 // CONFIGURAÇÃO DAS ABAS
 const abas = [
@@ -27,6 +29,12 @@ const abas = [
     titulo: "Cidades de entrega",
     tituloCurto: "Cidades",
     icone: faTruckFast,
+  },
+  {
+    id: "categorias",
+    titulo: "Categorias de produtos",
+    tituloCurto: "Categorias",
+    icone: faLayerGroup,
   },
   {
     id: "bloqueios",
@@ -48,6 +56,9 @@ const ConfiguracoesPage = () => {
 
       case "cidades":
         return <CidadesEntrega />;
+
+      case "categorias":
+        return <CategoriasProdutos />;
 
       case "bloqueios":
         return <RegrasEntrega />;
@@ -89,7 +100,7 @@ const ConfiguracoesPage = () => {
           aria-label="Configurações administrativas"
           className="bg-white border border-slate-200 rounded-xl p-2 shadow-sm"
         >
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-4 gap-2">
             {abas.map((aba) => {
               const selecionada = abaAtiva === aba.id;
 

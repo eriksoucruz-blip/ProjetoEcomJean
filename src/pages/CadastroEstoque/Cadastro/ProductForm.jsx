@@ -17,14 +17,10 @@ const estadoInicial = {
   name: "",
   description: "",
   price: "",
+  preco_pix: "",
   feminine: false,
   gender: "Unissex",
-  color: "",
-  caseMaterial: "",
-  strapMaterial: "",
-  material: "",
-  banho: "",
-  tamanho: "",
+  atributos_valores: {},
   active: true,
 };
 
@@ -32,6 +28,66 @@ const ProductForm = ({ onSave }) => {
   const [produto, setProduto] = useState(estadoInicial);
 
   const [familiaSelecionada, setFamiliaSelecionada] = useState(null);
+  const [atributos, setAtributos] = useState([]);
+  const [carregandoAtributos, setCarregandoAtributos] = useState(false);
+  const [erroAtributos, setErroAtributos] = useState("");
+  useEffect(() => {
+    let ativo = true;
+    setAtributos([]);
+    setErroAtributos("");
+    if (!familiaSelecionada?.id) return;
+    setCarregandoAtributos(true);
+    const carregar = async () => {
+      try {
+        const { data: familia, error: erroFamilia } = await supabase
+          .from("familias_produtos")
+          .select("atributos_configurados,categoria_id")
+          .eq("id", familiaSelecionada.id)
+          .single();
+        if (erroFamilia) throw erroFamilia;
+        const slugs = Object.entries(familia.atributos_configurados || {})
+          .filter(([, habilitado]) => habilitado === true)
+          .map(([slug]) => slug);
+        if (!slugs.length) return;
+        const { data: catalogo, error: erroCatalogo } = await supabase
+          .from("atributos_produtos")
+          .select("id,nome,slug,ordem")
+          .in("slug", slugs)
+          .order("ordem");
+        if (erroCatalogo) throw erroCatalogo;
+        let obrigatorios = new Set();
+        if (familia.categoria_id) {
+          const { data: regras, error: erroRegras } = await supabase
+            .from("categoria_atributos")
+            .select("atributo_id,obrigatorio")
+            .eq("categoria_id", familia.categoria_id)
+            .eq("disponivel", true);
+          if (erroRegras) throw erroRegras;
+          obrigatorios = new Set(
+            (regras || [])
+              .filter((r) => r.obrigatorio)
+              .map((r) => Number(r.atributo_id)),
+          );
+        }
+        if (ativo)
+          setAtributos(
+            (catalogo || []).map((a) => ({
+              ...a,
+              obrigatorio: obrigatorios.has(Number(a.id)),
+            })),
+          );
+      } catch (e) {
+        if (ativo)
+          setErroAtributos(e.message || "Falha ao carregar características.");
+      } finally {
+        if (ativo) setCarregandoAtributos(false);
+      }
+    };
+    carregar();
+    return () => {
+      ativo = false;
+    };
+  }, [familiaSelecionada?.id]);
 
   const [formKey, setFormKey] = useState(0);
 
@@ -79,12 +135,7 @@ const ProductForm = ({ onSave }) => {
     setProduto((anterior) => ({
       ...anterior,
       name: familia?.nome || "",
-      color: "",
-      tamanho: "",
-      caseMaterial: "",
-      strapMaterial: "",
-      material: "",
-      banho: "",
+      atributos_valores: {},
     }));
 
     // Limpa imagens individuais ao trocar de família
@@ -186,31 +237,15 @@ const ProductForm = ({ onSave }) => {
       return;
     }
 
-    // Validação das variações
-    if (familiaSelecionada.varia_cor && !produto.color.trim()) {
-      alert("Informe a cor do produto.");
-      return;
-    }
-
-    if (familiaSelecionada.varia_tamanho && !produto.tamanho.trim()) {
-      alert("Informe o tamanho do produto.");
-      return;
-    }
-
-    if (
-      familiaSelecionada.varia_material_caixa &&
-      !produto.caseMaterial.trim()
-    ) {
-      alert("Informe o material da caixa.");
-      return;
-    }
-
-    if (
-      familiaSelecionada.varia_material_pulseira &&
-      !produto.strapMaterial.trim()
-    ) {
-      alert("Informe o material da pulseira.");
-      return;
+    if (carregandoAtributos || erroAtributos) return;
+    for (const atributo of atributos) {
+      if (
+        atributo.obrigatorio &&
+        !String(produto.atributos_valores[atributo.slug] || "").trim()
+      ) {
+        alert(`Informe ${atributo.nome}.`);
+        return;
+      }
     }
 
     const preco = Number(produto.price);
@@ -227,6 +262,19 @@ const ProductForm = ({ onSave }) => {
       return;
     }
 
+    const pix = produto.preco_pix === "" ? null : Number(produto.preco_pix);
+    if (
+      pix !== null &&
+      (!Number.isFinite(pix) ||
+        pix <= 0 ||
+        pix > preco ||
+        !/^\d+(\.\d{1,2})?$/.test(String(produto.preco_pix)))
+    ) {
+      alert(
+        "O preço Pix deve ser positivo, ter até duas casas decimais e não superar o preço normal.",
+      );
+      return;
+    }
     // DADOS DO PRODUTO
 
     const dadosProduto = {
@@ -241,25 +289,17 @@ const ProductForm = ({ onSave }) => {
       feminine: produto.gender === "Feminino",
 
       price: preco,
+      preco_pix: pix,
       stock: 0,
 
-      caseMaterial:
-        familiaSelecionada.category === "Relógios"
-          ? produto.caseMaterial
-          : null,
-
-      strapMaterial:
-        familiaSelecionada.category === "Relógios"
-          ? produto.strapMaterial
-          : null,
-
-      material:
-        familiaSelecionada.category === "Acessórios" ? produto.material : null,
-
-      banho: familiaSelecionada.category === "Acessórios" ? produto.banho : null,
-
-      tamanho:
-        familiaSelecionada.category === "Acessórios" ? produto.tamanho : null,
+      atributos_valores: Object.fromEntries(
+        atributos
+          .map((a) => [
+            a.slug,
+            String(produto.atributos_valores[a.slug] || "").trim(),
+          ])
+          .filter(([, valor]) => valor.length > 0),
+      ),
 
       image: imagensCompartilhadas ? null : imagemCapa,
       images: imagensCompartilhadas ? [] : imagensExtras,
@@ -297,204 +337,144 @@ const ProductForm = ({ onSave }) => {
 
       {familiaSelecionada && (
         <>
-          {/* IDENTIFICAÇÃO */}
-
-          <section className="bg-stone-100 rounded-xl shadow-md p-6">
+          {/* IDENTIFICAÇÃO E CAPA */}
+          <section className="bg-[#353537] text-white rounded-xl shadow-md p-5 sm:p-6">
             <h2 className="text-xl font-bold mb-5">Identificação do produto</h2>
-
-            <div className="flex flex-col md:flex-row gap-6">
-              {/* CAPA INDIVIDUAL */}
-
-              {!familiaSelecionada.imagens_compartilhadas && (
-                <div className="flex flex-col items-center md:items-start">
-                  <span className={labelClass}>Imagem de capa</span>
-
-                  <label className="relative flex items-center justify-center w-40 h-40 bg-white border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl cursor-pointer overflow-hidden transition">
-                    {previewCapa ? (
-                      <img
-                        src={previewCapa}
-                        alt="Imagem de capa"
-                        className="w-full h-full object-contain p-2"
-                      />
-                    ) : (
-                      <div className="flex flex-col items-center gap-2 text-slate-400">
-                        <FontAwesomeIcon icon={faImage} size="2x" />
-
-                        <span className="text-xs text-center">
-                          Selecionar capa
-                        </span>
-                      </div>
-                    )}
-
+            <div className="grid grid-cols-1 sm:grid-cols-[120px_minmax(0,1fr)] gap-5">
+              <div>
+                <p className="text-xs font-medium mb-2">Imagem de capa</p>
+                {familiaSelecionada.imagens_compartilhadas ? (
+                  familiaSelecionada.image ? (
+                    <img
+                      src={obterUrlImagem(familiaSelecionada.image)}
+                      alt="Capa compartilhada"
+                      className="w-[120px] h-[120px] object-contain rounded-xl border border-white/20 bg-[#292929]"
+                    />
+                  ) : (
+                    <p className="text-xs text-slate-300">
+                      Capa definida pela família.
+                    </p>
+                  )
+                ) : (
+                  <>
+                    <label
+                      htmlFor="capa-produto"
+                      className="flex w-[120px] h-[120px] cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-500 bg-[#292929] text-slate-300 hover:border-amber-400"
+                    >
+                      {previewCapa ? (
+                        <img
+                          src={previewCapa}
+                          alt="Prévia da capa"
+                          className="h-full w-full rounded-xl object-contain"
+                        />
+                      ) : (
+                        <>
+                          <FontAwesomeIcon
+                            icon={faImage}
+                            className="text-2xl"
+                          />
+                          <span className="text-[11px] text-center">
+                            Selecionar capa
+                          </span>
+                        </>
+                      )}
+                    </label>
                     <input
+                      id="capa-produto"
                       ref={inputCapaRef}
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
                       onChange={selecionarCapa}
                       className="sr-only"
                     />
-                  </label>
-
-                  <p className="text-xs text-slate-500 mt-2 max-w-40 text-center">
-                    Clique para selecionar ou substituir.
-                  </p>
-                </div>
-              )}
-
-              {/* NOME */}
-
-              <div className="flex-1">
-                <label className={labelClass}>Nome do produto</label>
-
+                    <p className="mt-2 text-[11px] text-center text-slate-300 max-w-[120px]">
+                      Clique para selecionar ou substituir.
+                    </p>
+                  </>
+                )}
+              </div>
+              <div>
+                <label
+                  htmlFor="nome-produto"
+                  className="block text-xs font-medium mb-2"
+                >
+                  Nome do produto
+                </label>
                 <input
+                  id="nome-produto"
                   name="name"
                   value={produto.name}
                   onChange={atualizarCampo}
-                  className={inputClass}
-                  placeholder="Nome do produto"
                   required
+                  className="w-full rounded-lg border border-slate-500 bg-[#292929] px-3 py-2 text-white focus:ring-2 focus:ring-amber-500"
                 />
-
-                <p className="text-xs text-slate-500 mt-2">
+                <p className="text-xs text-slate-300 mt-2">
                   Nome preenchido automaticamente pela família.
                 </p>
               </div>
             </div>
           </section>
 
-          {/* CARACTERÍSTICAS */}
-
-          <section className="bg-stone-100 rounded-xl shadow-md p-6">
+          {/* CARACTERÍSTICAS DINÂMICAS */}
+          <section className="bg-[#353537] text-white rounded-xl shadow-md p-5 sm:p-6">
             <h2 className="text-xl font-bold mb-5">Características</h2>
-
+            {carregandoAtributos && (
+              <p role="status">Carregando características...</p>
+            )}
+            {erroAtributos && (
+              <p role="alert" className="text-red-300">
+                {erroAtributos}
+              </p>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* GÊNERO */}
-
               <div>
-                <label className={labelClass}>Gênero</label>
-
+                <label
+                  className="block text-xs font-medium mb-2"
+                  htmlFor="genero-produto"
+                >
+                  Gênero
+                </label>
                 <select
+                  id="genero-produto"
                   name="gender"
                   value={produto.gender}
                   onChange={atualizarCampo}
-                  className={inputClass}
+                  className="w-full rounded-lg border border-slate-500 bg-[#292929] px-3 py-2 text-white"
                 >
+                  <option value="Unissex">Unissex</option>
                   <option value="Masculino">Masculino</option>
                   <option value="Feminino">Feminino</option>
-                  <option value="Unissex">Unissex</option>
                 </select>
               </div>
-
-              {/* COR */}
-
-              <div>
-                <label className={labelClass}>
-                  Cor
-                  {familiaSelecionada.varia_cor && " *"}
-                </label>
-
-                <input
-                  name="color"
-                  value={produto.color}
-                  onChange={atualizarCampo}
-                  className={inputClass}
-                  placeholder="Cor do produto"
-                  required={familiaSelecionada.varia_cor}
-                />
-              </div>
-
-              {/* TAMANHO - ACESSÓRIOS */}
-
-              {familiaSelecionada.category === "Acessórios" && (
-                <div>
-                  <label className={labelClass}>
-                    Tamanho / comprimento
-                    {familiaSelecionada.varia_tamanho && " *"}
+              {atributos.map((atributo) => (
+                <div key={atributo.id}>
+                  <label
+                    className="block text-xs font-medium mb-2"
+                    htmlFor={`atributo-${atributo.id}`}
+                  >
+                    {atributo.nome}
+                    {atributo.obrigatorio ? " *" : ""}
                   </label>
-
                   <input
-                    name="tamanho"
-                    value={produto.tamanho}
-                    onChange={atualizarCampo}
-                    className={inputClass}
-                    placeholder="Ex: Aro 18 ou 20 cm"
-                    required={familiaSelecionada.varia_tamanho}
+                    id={`atributo-${atributo.id}`}
+                    type="text"
+                    required={atributo.obrigatorio}
+                    maxLength={250}
+                    value={produto.atributos_valores[atributo.slug] || ""}
+                    onChange={(e) =>
+                      setProduto((anterior) => ({
+                        ...anterior,
+                        atributos_valores: {
+                          ...anterior.atributos_valores,
+                          [atributo.slug]: e.target.value,
+                        },
+                      }))
+                    }
+                    className="w-full rounded-lg border border-slate-500 bg-[#292929] px-3 py-2 text-white focus:ring-2 focus:ring-amber-500"
+                    placeholder={`Informe ${atributo.nome.toLowerCase()}`}
                   />
                 </div>
-              )}
-
-              {/* RELÓGIOS */}
-
-              {familiaSelecionada.category === "Relógios" && (
-                <>
-                  <div>
-                    <label className={labelClass}>
-                      Material da caixa
-                      {familiaSelecionada.varia_material_caixa && " *"}
-                    </label>
-
-                    <input
-                      name="caseMaterial"
-                      value={produto.caseMaterial}
-                      onChange={atualizarCampo}
-                      className={inputClass}
-                      placeholder="Ex: Aço inoxidável"
-                      required={familiaSelecionada.varia_material_caixa}
-                    />
-                  </div>
-
-                  <div>
-                    <label className={labelClass}>
-                      Material da pulseira
-                      {familiaSelecionada.varia_material_pulseira && " *"}
-                    </label>
-
-                    <input
-                      name="strapMaterial"
-                      value={produto.strapMaterial}
-                      onChange={atualizarCampo}
-                      className={inputClass}
-                      placeholder="Ex: Couro"
-                      required={familiaSelecionada.varia_material_pulseira}
-                    />
-                  </div>
-                </>
-              )}
-
-              {/* ACESSÓRIOS */}
-
-              {familiaSelecionada.category === "Acessórios" && (
-                <>
-                  <div>
-                    <label className={labelClass}>Material</label>
-
-                    <input
-                      name="material"
-                      value={produto.material}
-                      onChange={atualizarCampo}
-                      className={inputClass}
-                      placeholder="Ex: Liga metálica"
-                    />
-                  </div>
-
-                  <div>
-                    <label className={labelClass}>Banho</label>
-
-                    <select
-                      name="banho"
-                      value={produto.banho}
-                      onChange={atualizarCampo}
-                      className={inputClass}
-                    >
-                      <option value="">Selecione</option>
-                      <option value="Ouro 18k">Ouro 18k</option>
-                      <option value="Ródio">Ródio</option>
-                      <option value="Prata">Prata</option>
-                      <option value="Sem banho">Sem banho</option>
-                    </select>
-                  </div>
-                </>
-              )}
+              ))}
             </div>
           </section>
 
@@ -519,15 +499,15 @@ const ProductForm = ({ onSave }) => {
           </section>
 
           {/* INFORMAÇÕES COMERCIAIS */}
-
           <section className="bg-stone-100 rounded-xl shadow-md p-6">
             <h2 className="text-xl font-bold mb-5">Informações comerciais</h2>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className={labelClass}>Preço (R$)</label>
-
+                <label htmlFor="preco-normal" className={labelClass}>
+                  Preço normal (R$)
+                </label>
                 <input
+                  id="preco-normal"
                   type="number"
                   name="price"
                   min="0.01"
@@ -539,24 +519,52 @@ const ProductForm = ({ onSave }) => {
                   required
                 />
               </div>
-
-              <div className="rounded-lg border border-slate-300 p-3 text-sm">
-                <p className="font-semibold">Estoque inicial: 0</p>
-                <p className="text-slate-500">Registre as mercadorias pela entrada de NF na Gestão de estoque.</p>
-              </div>
-
-              <div className="flex items-center gap-3">
+              <div>
+                <label htmlFor="preco-pix" className={labelClass}>
+                  Preço no Pix (R$), opcional
+                </label>
                 <input
-                  type="checkbox"
-                  name="active"
-                  checked={produto.active}
+                  id="preco-pix"
+                  type="number"
+                  name="preco_pix"
+                  min="0.01"
+                  step="0.01"
+                  value={produto.preco_pix}
                   onChange={atualizarCampo}
-                  className="w-5 h-5 accent-green-600"
+                  className={inputClass}
+                  placeholder="Sem desconto"
                 />
-
-                <label className="font-medium">Produto ativo</label>
               </div>
             </div>
+            {Number(produto.price) > 0 &&
+              Number(produto.preco_pix) > 0 &&
+              Number(produto.preco_pix) <= Number(produto.price) && (
+                <p className="mt-3 text-sm text-green-700">
+                  Desconto no Pix:{" "}
+                  {(
+                    (1 - Number(produto.preco_pix) / Number(produto.price)) *
+                    100
+                  ).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}
+                  % OFF
+                  {" · "}Economia de{" "}
+                  {(
+                    Number(produto.price) - Number(produto.preco_pix)
+                  ).toLocaleString("pt-BR", {
+                    style: "currency",
+                    currency: "BRL",
+                  })}
+                </p>
+              )}
+            <label className="mt-5 flex items-center gap-3 font-medium">
+              <input
+                type="checkbox"
+                name="active"
+                checked={produto.active}
+                onChange={atualizarCampo}
+                className="w-5 h-5 accent-green-600"
+              />
+              Produto ativo
+            </label>
           </section>
 
           {/* IMAGENS */}

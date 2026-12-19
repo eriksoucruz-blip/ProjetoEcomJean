@@ -5,6 +5,7 @@ import { useAlert } from "../../contexts/AlertContext";
 import { buscarClientesBalcao, buscarEnderecoClienteBalcao, buscarProdutoAdmin, registrarVendaBalcao, urlImagemProduto } from "../../services/operacoesAdminService";
 import { FORMAS_PAGAMENTO, criarRequisicaoDespesa } from "../../services/financeiroService";
 import { moeda } from "../../services/estoqueService";
+import { calcularValoresProduto } from "../../utils/precosVenda";
 
 import { consultarFretePorCep, limparCep } from "../../services/freteService";
 
@@ -72,10 +73,15 @@ const VendaBalcaoPage=()=>{
     setCliente(null);setEndereco(enderecoInicial);setFrete(null);setVerificado(false);
   };
   const editarNome=e=>{const n=e.target.value;setNome(n);if(cliente && n.trim()!==cliente.nome.trim())desvincular();};
-  const qtd=Number(quantidade), preco=Number(produto?.price||0), total=preco*qtd;
+  const qtd=Number(quantidade);
+  const valorUnitario=calcularValoresProduto(produto,forma,1);
+  const valoresVenda=calcularValoresProduto(produto,forma,qtd);
+  const preco=valorUnitario?.precoUnitario ?? 0;
+  const total=valoresVenda?.subtotal ?? 0;
+  const precosValidos=valoresVenda!==null && preco>0;
   const tipoFrete=retirada?"gratis":frete?(frete.freteGratis?"gratis":"cotacao"):null;
   const enderecoValido=retirada || (Boolean(frete)&&limparCep(endereco.cep)===frete.cep&&["cep","rua","numero","bairro","cidade","estado","codigo_ibge"].every(k=>endereco[k].trim()));
-  const pronto=enderecoValido&&!consultando&&!carregandoEndereco&&(!verificado||referencia.trim())&&tipoFrete;
+  const pronto=precosValidos&&enderecoValido&&!consultando&&!carregandoEndereco&&(!verificado||referencia.trim())&&tipoFrete;
   const mensagemStatus=tipoFrete==="cotacao"?"Aguardando cotação. A reserva de 48h começará após a cotação.":verificado?(retirada?"Pagamento recebido e retirada concluída.":"Pagamento recebido. Seguirá para separação e entrega."):"Aguardando pagamento: reserva de 48h. Entregue o produto somente após confirmar o recebimento.";
   const disponivel=produto?.active===true && familia?.ativo===true && Number(produto?.stock)>0;
   const salvar=async e=>{
@@ -104,7 +110,7 @@ const VendaBalcaoPage=()=>{
       <h1 className="text-2xl font-bold">Registrar venda</h1>
       <div className="rounded-xl bg-white border border-slate-200 p-4 flex gap-4 items-center">
         {imagem&&<img src={imagem} alt={produto.name} className="w-24 aspect-square object-contain rounded-lg"/>}
-        <div><p className="text-sm text-slate-500">{produto.sku} · {familia?.nome}</p><h2 className="font-bold text-lg">{produto.name}</h2><p className="font-bold">{moeda(preco)}</p><p className="text-sm text-slate-500">{produto.stock} disponíveis</p></div>
+        <div><p className="text-sm text-slate-500">{produto.sku} · {familia?.nome}</p><h2 className="font-bold text-lg">{produto.name}</h2><p className="font-bold">{valorUnitario && preco>0 ? moeda(preco) : "Preço indisponível"}{valorUnitario?.descontoPix>0&&<span className="ml-2 text-xs font-medium text-green-700">no Pix</span>}</p>{valorUnitario?.descontoPix>0&&<p className="text-xs text-slate-500 line-through">{moeda(valorUnitario.precoOriginal)}</p>}<p className="text-sm text-slate-500">{produto.stock} disponíveis</p></div>
       </div>
       {!disponivel&&<p role="alert" className="text-red-600">Produto indisponível para venda.</p>}
       <form onSubmit={salvar} className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4">
@@ -156,7 +162,14 @@ const VendaBalcaoPage=()=>{
             {verificado&&<label className="block text-sm">Referência do recebimento *<input className={campo} value={referencia} required maxLength={150} onChange={e=>setReferencia(e.target.value)} placeholder="Comprovante ou número do recibo"/></label>}
             {verificado&&retirada&&<p className="text-sm">Confirme a venda apenas após entregar fisicamente a mercadoria.</p>}
             {tipoFrete==="cotacao"&&<p className="text-sm">Confirme o pagamento após definir o frete em Gestão de vendas.</p>}
-            <div className="flex justify-between border-t border-slate-200 pt-3 text-lg font-bold"><span>{tipoFrete==="gratis"?"Total":"Subtotal (sem frete)"}</span><span>{moeda(total)}</span></div>
+            {valoresVenda?.descontoPix>0&&(
+              <div className="space-y-1 border-t border-slate-200 pt-3 text-sm">
+                <div className="flex justify-between gap-2"><span>Produtos (preço normal)</span><span>{moeda(valoresVenda.subtotalOriginal)}</span></div>
+                <div className="flex justify-between gap-2 text-green-700"><span>Desconto no Pix</span><span>− {moeda(valoresVenda.descontoPix)}</span></div>
+              </div>
+            )}
+            {!precosValidos&&<p role="alert" className="text-sm text-red-600">Confira o preço e a quantidade.</p>}
+            <div className="flex justify-between border-t border-slate-200 pt-3 text-lg font-bold"><span>{tipoFrete==="gratis"?"Total":"Subtotal (sem frete)"}</span><span>{precosValidos?moeda(total):"—"}</span></div>
             {tipoFrete&&<p className="text-sm text-slate-500">{mensagemStatus}</p>}
           </section>
         </fieldset>

@@ -39,9 +39,23 @@ const CheckoutProducts = ({
 
               <p className="text-xs text-slate-500">{product.brand}</p>
 
-              <p className="font-semibold text-green-700 text-sm my-1">
-                {formatarPreco(Number(product.price) * product.quantidade)}
-              </p>
+              {product.valoresVenda ? (
+                <div className="my-1">
+                  {product.valoresVenda.descontoPix > 0 && (
+                    <p className="text-xs text-slate-500 line-through">
+                      {formatarPreco(product.valoresVenda.subtotalOriginal)}
+                    </p>
+                  )}
+                  <p className="font-semibold text-green-700 text-sm">
+                    {formatarPreco(product.valoresVenda.subtotal)}
+                    {product.valoresVenda.descontoPix > 0 && (
+                      <span className="ml-2 text-xs font-medium">no Pix</span>
+                    )}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-red-600 my-1">Preço indisponível.</p>
+              )}
 
               {/* QUANTIDADE */}
 

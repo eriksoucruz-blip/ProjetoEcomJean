@@ -44,7 +44,8 @@ const ProductDetailInfo = ({ product }) => {
     [hideLoading],
   );
 
-  const precoFormatado = product.price.toLocaleString("pt-BR", {
+  const { price, preco_pix } = product;
+  const precoFormatado = Number(price).toLocaleString("pt-BR", {
     style: "currency",
     currency: "BRL",
   });
@@ -117,6 +118,18 @@ const ProductDetailInfo = ({ product }) => {
     await addtocart(product.id);
   };
 
+  const pix = preco_pix == null ? null : Number(preco_pix);
+  const temDesconto =
+    pix !== null && Number.isFinite(pix) && pix > 0 && pix < Number(price);
+  const precoPixFormatado = temDesconto
+    ? pix.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+    : null;
+  const percentual = temDesconto
+    ? (((Number(price) - pix) / Number(price)) * 100).toLocaleString("pt-BR", {
+        maximumFractionDigits: 2,
+      })
+    : null;
+
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-8 bg-stone-100 rounded-xl shadow-md p-6">
       {/* COLUNA ESQUERDA: IMAGENS E VARIAÇÕES */}
@@ -139,7 +152,30 @@ const ProductDetailInfo = ({ product }) => {
 
         <p className="text-sm text-slate-500">Código: {product.sku}</p>
 
-        <p className="text-3xl font-bold hmo-price">{precoFormatado}</p>
+        {temDesconto ? (
+          <div
+            className="space-y-1"
+            aria-label={`Preço normal ${precoFormatado}; no Pix ${precoPixFormatado}; ${percentual}% de desconto`}
+          >
+            <p className="text-sm text-slate-400 line-through">
+              {precoFormatado}
+            </p>
+            <div className="flex flex-wrap items-baseline gap-3">
+              <strong className="text-3xl font-bold hmo-price">
+                {precoPixFormatado}
+              </strong>
+              <span className="text-xs font-semibold text-green-600">
+                {percentual}% OFF
+              </span>
+            </div>
+            <p className="text-sm font-semibold text-green-600">no Pix</p>
+            <p className="text-xs text-slate-400">
+              Preço normal para outras formas de pagamento: {precoFormatado}
+            </p>
+          </div>
+        ) : (
+          <p className="text-3xl font-bold hmo-price">{precoFormatado}</p>
+        )}
 
         <p className="text-green-600">{product.stock} unidades em estoque</p>
 

@@ -71,6 +71,15 @@ const ConfirmacaoPagamentoModal = ({ pedido, onFechar, onConfirmar }) => {
     };
   }, [onFechar]);
 
+  // Preços congelados no item; pedidos anteriores sem snapshots mantêm a regra anterior.
+  const temDescontoDisponivel = (pedido.pedidos_itens || []).some(
+    (item) => item.preco_unitario_original != null &&
+      item.preco_unitario_pix != null &&
+      Number(item.preco_unitario_pix) < Number(item.preco_unitario_original),
+  );
+  const alterariaPreco = (forma) =>
+    temDescontoDisponivel && ((forma === "pix") !== (pedido.forma_pagamento === "pix"));
+
   const real = true;
   const habilitado = Boolean(config && config.manual_real_habilitado);
   const reservaValida = pedido.estoque_reservado === true &&
@@ -80,6 +89,10 @@ const ConfirmacaoPagamentoModal = ({ pedido, onFechar, onConfirmar }) => {
   const salvar = async (e) => {
     e.preventDefault();
     if (bloqueioRef.current || !habilitado) return;
+    if (alterariaPreco(formaPagamento)) {
+      setErro("A troca altera o desconto Pix. Cancele e refaça o pedido com o valor correto.");
+      return;
+    }
     if (!reservaValida || new Date(pedido.reserva_expira_em).getTime() <= Date.now()) {
       setErro("A reserva expirou. Atualize a lista e revise o pedido.");
       return;
@@ -121,12 +134,22 @@ const ConfirmacaoPagamentoModal = ({ pedido, onFechar, onConfirmar }) => {
           <label className="block text-sm font-medium">
             Forma efetiva de pagamento
             <select value={formaPagamento} disabled={processando || !config}
-              onChange={(e) => setFormaPagamento(e.target.value)} className={inputClass}>
+              onChange={(e) => {
+                setFormaPagamento(e.target.value);
+                setVerificado(false);
+                setReferencia("");
+              }} className={inputClass}>
               {Object.entries(FORMAS_PAGAMENTO).map(([codigo, nome]) => (
-                <option key={codigo} value={codigo}>{nome}</option>
+                <option key={codigo} value={codigo} disabled={alterariaPreco(codigo)}>{nome}</option>
               ))}
             </select>
           </label>
+          {temDescontoDisponivel && (
+            <p className="text-xs text-amber-300">
+              A troca entre Pix e outra forma de pagamento altera o valor do pedido.
+              Para trocar, cancele e refaça com o valor correto.
+            </p>
+          )}
 
               <p className="rounded-lg border border-amber-500/50 p-3 text-sm text-amber-300">
                 Apenas confirme após verificar o recebimento integral. Este botão não realiza uma cobrança.
@@ -154,7 +177,7 @@ const ConfirmacaoPagamentoModal = ({ pedido, onFechar, onConfirmar }) => {
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <button type="button" disabled={processando} onClick={onFechar}
               className="rounded-lg border border-slate-500 px-5 py-2.5 disabled:opacity-50">Voltar</button>
-            <button type="submit" disabled={processando || !habilitado || !reservaValida || (real && (!verificado || !referencia.trim()))}
+            <button type="submit" disabled={processando || !habilitado || !reservaValida || alterariaPreco(formaPagamento) || (real && (!verificado || !referencia.trim()))}
               className="rounded-lg bg-[#d7b77a] px-5 py-2.5 font-semibold text-[#29251d] disabled:opacity-50">
               {processando ? "Processando..." : "Confirmar pagamento"}
             </button>

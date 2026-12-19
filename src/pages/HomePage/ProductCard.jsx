@@ -1,4 +1,3 @@
-
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCartPlus, faCreditCard } from "@fortawesome/free-solid-svg-icons";
 
@@ -15,6 +14,7 @@ const ProductCard = ({
   feminine,
   gender,
   price,
+  preco_pix,
   stock,
   active,
   sku,
@@ -37,6 +37,18 @@ const ProductCard = ({
     style: "currency",
     currency: "BRL",
   });
+
+  const pix = preco_pix == null ? null : Number(preco_pix);
+  const temDesconto =
+    pix !== null && Number.isFinite(pix) && pix > 0 && pix < Number(price);
+  const precoPixFormatado = temDesconto
+    ? pix.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+    : null;
+  const percentual = temDesconto
+    ? (((Number(price) - pix) / Number(price)) * 100).toLocaleString("pt-BR", {
+        maximumFractionDigits: 2,
+      })
+    : null;
 
   const aguardandoCarrinho =
     loadingAuth ||
@@ -105,7 +117,27 @@ const ProductCard = ({
 
       <p>{gender || (feminine ? "Feminino" : "Masculino")}</p>
 
-      <p className="hmo-price font-bold text-lg">{precoFormatado}</p>
+      {temDesconto ? (
+        <div
+          className="w-full text-center space-y-1"
+          aria-label={`Preço normal ${precoFormatado}; no Pix ${precoPixFormatado}; ${percentual}% de desconto`}
+        >
+          <p className="text-xs text-slate-400 line-through">
+            {precoFormatado}
+          </p>
+          <div className="flex flex-wrap items-baseline justify-center gap-2">
+            <strong className="hmo-price text-xl sm:text-2xl">
+              {precoPixFormatado}
+            </strong>
+          </div>
+          <span className="text-xs font-semibold text-green-600">
+            {percentual}% OFF{" "}
+            <b className="text-xs font-semibold text-green-600">no Pix</b>
+          </span>
+        </div>
+      ) : (
+        <p className="hmo-price font-bold text-lg">{precoFormatado}</p>
+      )}
 
       {/* BOTÕES DE COMPRA */}
 
@@ -123,7 +155,10 @@ const ProductCard = ({
             Ver opções disponíveis
           </Link>
         ) : loadingAuth ? null : isAdmin ? (
-          <AdminProductActions product={{ id, name, sku, stock, active }} compact />
+          <AdminProductActions
+            product={{ id, name, sku, stock, active }}
+            compact
+          />
         ) : (
           // PRODUTO INDIVIDUAL
 

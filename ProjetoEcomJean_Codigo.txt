@@ -2248,6 +2248,15 @@ const ConfirmacaoPagamentoModal = ({ pedido, onFechar, onConfirmar }) => {
     };
   }, [onFechar]);
 
+  // Preços congelados no item; pedidos anteriores sem snapshots mantêm a regra anterior.
+  const temDescontoDisponivel = (pedido.pedidos_itens || []).some(
+    (item) => item.preco_unitario_original != null &&
+      item.preco_unitario_pix != null &&
+      Number(item.preco_unitario_pix) < Number(item.preco_unitario_original),
+  );
+  const alterariaPreco = (forma) =>
+    temDescontoDisponivel && ((forma === "pix") !== (pedido.forma_pagamento === "pix"));
+
   const real = true;
   const habilitado = Boolean(config && config.manual_real_habilitado);
   const reservaValida = pedido.estoque_reservado === true &&
@@ -2257,6 +2266,10 @@ const ConfirmacaoPagamentoModal = ({ pedido, onFechar, onConfirmar }) => {
   const salvar = async (e) => {
     e.preventDefault();
     if (bloqueioRef.current || !habilitado) return;
+    if (alterariaPreco(formaPagamento)) {
+      setErro("A troca altera o desconto Pix. Cancele e refaça o pedido com o valor correto.");
+      return;
+    }
     if (!reservaValida || new Date(pedido.reserva_expira_em).getTime() <= Date.now()) {
       setErro("A reserva expirou. Atualize a lista e revise o pedido.");
       return;
@@ -2298,12 +2311,22 @@ const ConfirmacaoPagamentoModal = ({ pedido, onFechar, onConfirmar }) => {
           <label className="block text-sm font-medium">
             Forma efetiva de pagamento
             <select value={formaPagamento} disabled={processando || !config}
-              onChange={(e) => setFormaPagamento(e.target.value)} className={inputClass}>
+              onChange={(e) => {
+                setFormaPagamento(e.target.value);
+                setVerificado(false);
+                setReferencia("");
+              }} className={inputClass}>
               {Object.entries(FORMAS_PAGAMENTO).map(([codigo, nome]) => (
-                <option key={codigo} value={codigo}>{nome}</option>
+                <option key={codigo} value={codigo} disabled={alterariaPreco(codigo)}>{nome}</option>
               ))}
             </select>
           </label>
+          {temDescontoDisponivel && (
+            <p className="text-xs text-amber-300">
+              A troca entre Pix e outra forma de pagamento altera o valor do pedido.
+              Para trocar, cancele e refaça com o valor correto.
+            </p>
+          )}
 
               <p className="rounded-lg border border-amber-500/50 p-3 text-sm text-amber-300">
                 Apenas confirme após verificar o recebimento integral. Este botão não realiza uma cobrança.
@@ -2331,7 +2354,7 @@ const ConfirmacaoPagamentoModal = ({ pedido, onFechar, onConfirmar }) => {
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <button type="button" disabled={processando} onClick={onFechar}
               className="rounded-lg border border-slate-500 px-5 py-2.5 disabled:opacity-50">Voltar</button>
-            <button type="submit" disabled={processando || !habilitado || !reservaValida || (real && (!verificado || !referencia.trim()))}
+            <button type="submit" disabled={processando || !habilitado || !reservaValida || alterariaPreco(formaPagamento) || (real && (!verificado || !referencia.trim()))}
               className="rounded-lg bg-[#d7b77a] px-5 py-2.5 font-semibold text-[#29251d] disabled:opacity-50">
               {processando ? "Processando..." : "Confirmar pagamento"}
             </button>
@@ -5318,94 +5341,502 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import { useLoading } from "../../../contexts/LoadingContext";
 import { useAlert } from "../../../contexts/AlertContext";
-import { buscarProdutoAdmin, editarProdutoAdmin, urlImagemProduto, validarImagemProduto } from "../../../services/operacoesAdminService";
+import {
+  buscarProdutoAdmin,
+  editarProdutoAdmin,
+  urlImagemProduto,
+  validarImagemProduto,
+} from "../../../services/operacoesAdminService";
 
-const campo="mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm";
-const campos=["name","description","price","gender","color","caseMaterial","strapMaterial","material","banho","tamanho","active"];
-const montarDados=p=>Object.fromEntries(campos.map(k=>[k,k==="active"?p[k]===true:String(p[k]??"")]));
-const EditarProdutoPage=()=>{
-  const {id}=useParams(),navigate=useNavigate();
-  const {withLoading}=useLoading(),{confirm,alert}=useAlert();
-  const [produto,setProduto]=useState(null),[familia,setFamilia]=useState(null),[dados,setDados]=useState(null);
-  const [carregando,setCarregando]=useState(true),[ocupado,setOcupado]=useState(false),[erro,setErro]=useState("");
-  const [capaNova,setCapaNova]=useState(null),[preview,setPreview]=useState(""),[galeria,setGaleria]=useState([]),[extras,setExtras]=useState([]);
-  const [revisao,setRevisao]=useState(0);
-  const travado=useRef(false);
-  useEffect(()=>{
-    let ativo=true;setCarregando(true);setErro("");setDados(null);
-    withLoading(()=>buscarProdutoAdmin(id),"Carregando cadastro do produto...").then(r=>{
-      if(!ativo)return;
-      if(!r?.produto||!r?.familia)throw new Error("Produto ou família não encontrada.");
-      setProduto(r.produto);setFamilia(r.familia);setDados(montarDados(r.produto));setGaleria(r.produto.images||[]);setCapaNova(null);setExtras([]);
-    }).catch(e=>{if(ativo)setErro(e.message);}).finally(()=>{if(ativo)setCarregando(false);});
-    return()=>{ativo=false;};
-  },[id,revisao,withLoading]);
-  useEffect(()=>{
-    if(!capaNova){setPreview("");return;}
-    const url=URL.createObjectURL(capaNova);setPreview(url);return()=>URL.revokeObjectURL(url);
-  },[capaNova]);
-  const mudar=e=>{const {name,value,checked,type}=e.target;setDados(a=>({...a,[name]:type==="checkbox"?checked:value}));};
-  const escolherCapa=e=>{try{const arq=e.target.files?.[0];if(arq){validarImagemProduto(arq);setCapaNova(arq);setErro("");}}catch(e){setErro(e.message);}};
-  const escolherExtras=e=>{try{const arqs=Array.from(e.target.files||[]);arqs.forEach(validarImagemProduto);
-    if(galeria.length+extras.length+arqs.length>50)throw new Error("Limite de 50 imagens adicionais.");
-    setExtras(a=>[...a,...arqs]);setErro("");
-  }catch(e){setErro(e.message);}finally{e.target.value="";}};
-  const salvar=async e=>{
-    e.preventDefault();if(travado.current)return;
-    if(!dados.name.trim()||!/^\d+(\.\d{1,2})?$/.test(dados.price)||Number(dados.price)<=0){setErro("Confira nome e preço.");return;}
-    if(!familia.imagens_compartilhadas&&!produto.image&&!capaNova){setErro("Selecione uma capa.");return;}
-    travado.current=true;setOcupado(true);setErro("");
-    try{
-      if(!await confirm({titulo:"Salvar cadastro?",mensagem:`Alterar ${produto.sku} · ${dados.name}? O estoque não será alterado.`,textoConfirmar:"Salvar",textoCancelar:"Voltar"}))return;
-      await withLoading(()=>editarProdutoAdmin({produto,familia,dados:{...dados,price:Number(dados.price)},capaNova,galeria,extras}),"Salvando cadastro e imagens...");
-      await alert({tipo:"sucesso",titulo:"Cadastro atualizado",mensagem:`Produto ${produto.sku} atualizado com sucesso.`});
-      navigate("/",{replace:true});
-    }catch(e){setErro(e.message||"Não foi possível salvar. Reabra o cadastro para conferir antes de repetir.");}
-    finally{travado.current=false;setOcupado(false);}
+const campo =
+  "mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm";
+const campos = [
+  "name",
+  "description",
+  "price",
+  "preco_pix",
+  "gender",
+  "active",
+];
+const montarDados = (p) => ({
+  ...Object.fromEntries(
+    campos.map((k) => [k, k === "active" ? p[k] === true : String(p[k] ?? "")]),
+  ),
+  atributos_valores: { ...(p.atributos_valores || {}) },
+});
+const EditarProdutoPage = () => {
+  const { id } = useParams(),
+    navigate = useNavigate();
+  const { withLoading } = useLoading(),
+    { confirm, alert } = useAlert();
+  const [produto, setProduto] = useState(null),
+    [familia, setFamilia] = useState(null),
+    [dados, setDados] = useState(null);
+  const [carregando, setCarregando] = useState(true),
+    [ocupado, setOcupado] = useState(false),
+    [erro, setErro] = useState("");
+  const [capaNova, setCapaNova] = useState(null),
+    [preview, setPreview] = useState(""),
+    [galeria, setGaleria] = useState([]),
+    [extras, setExtras] = useState([]);
+  const [revisao, setRevisao] = useState(0);
+  const [atributos, setAtributos] = useState([]);
+  const travado = useRef(false);
+  useEffect(() => {
+    let ativo = true;
+    setCarregando(true);
+    setErro("");
+    setDados(null);
+    withLoading(
+      () => buscarProdutoAdmin(id),
+      "Carregando cadastro do produto...",
+    )
+      .then(async (r) => {
+        if (!ativo) return;
+        if (!r?.produto || !r?.familia)
+          throw new Error("Produto ou família não encontrada.");
+        setProduto(r.produto);
+        setFamilia(r.familia);
+        setDados(montarDados(r.produto));
+        const slugs = Object.entries(r.familia.atributos_configurados || {})
+          .filter(([, v]) => v === true)
+          .map(([k]) => k);
+        const { supabase } = await import("../../../lib/supabase");
+        const { data: catalogo, error: erroCatalogo } = slugs.length
+          ? await supabase
+              .from("atributos_produtos")
+              .select("id,nome,slug,ordem")
+              .in("slug", slugs)
+              .order("ordem")
+          : { data: [], error: null };
+        if (erroCatalogo) throw erroCatalogo;
+        if (ativo) setAtributos(catalogo || []);
+        setGaleria(r.produto.images || []);
+        setCapaNova(null);
+        setExtras([]);
+      })
+      .catch((e) => {
+        if (ativo) setErro(e.message);
+      })
+      .finally(() => {
+        if (ativo) setCarregando(false);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [id, revisao, withLoading]);
+  useEffect(() => {
+    if (!capaNova) {
+      setPreview("");
+      return;
+    }
+    const url = URL.createObjectURL(capaNova);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [capaNova]);
+  const mudar = (e) => {
+    const { name, value, checked, type } = e.target;
+    setDados((a) => ({ ...a, [name]: type === "checkbox" ? checked : value }));
   };
-  if(carregando)return null;
-  if(!dados)return <main className="p-5"><p role="alert" className="text-red-600">{erro}</p><Link to="/">Voltar</Link></main>;
-  const imagem=preview||urlImagemProduto(familia.imagens_compartilhadas?familia.image:produto.image);
-  const textField=(name,label,required=false)=><label key={name} className="block text-sm">{label}{required?" *":""}<input className={campo} name={name} value={dados[name]} onChange={mudar} required={required} maxLength={150}/></label>;
+  const escolherCapa = (e) => {
+    try {
+      const arq = e.target.files?.[0];
+      if (arq) {
+        validarImagemProduto(arq);
+        setCapaNova(arq);
+        setErro("");
+      }
+    } catch (e) {
+      setErro(e.message);
+    }
+  };
+  const escolherExtras = (e) => {
+    try {
+      const arqs = Array.from(e.target.files || []);
+      arqs.forEach(validarImagemProduto);
+      if (galeria.length + extras.length + arqs.length > 50)
+        throw new Error("Limite de 50 imagens adicionais.");
+      setExtras((a) => [...a, ...arqs]);
+      setErro("");
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      e.target.value = "";
+    }
+  };
+  const salvar = async (e) => {
+    e.preventDefault();
+    if (travado.current) return;
+    if (
+      atributos.some(
+        (a) =>
+          !String(dados.atributos_valores?.[a.slug] ?? "").trim() &&
+          a.obrigatorio,
+      )
+    ) {
+      setErro("Preencha as características obrigatórias.");
+      return;
+    }
+    if (
+      !dados.name.trim() ||
+      !/^\d+(\.\d{1,2})?$/.test(dados.price) ||
+      Number(dados.price) <= 0
+    ) {
+      setErro("Confira nome e preço.");
+      return;
+    }
+    // Aplicar a mesma validação de preço Pix do cadastro de produtos.
+    const preco = Number(dados.price);
+    const pix = dados.preco_pix === "" ? null : Number(dados.preco_pix);
+
+    if (
+      pix !== null &&
+      (!Number.isFinite(pix) ||
+        pix <= 0 ||
+        pix > preco ||
+        !/^\d+(\.\d{1,2})?$/.test(dados.preco_pix))
+    ) {
+      setErro(
+        "O preço Pix deve ser positivo, ter até duas casas decimais e não superar o preço normal.",
+      );
+      return;
+    }
+
+    if (!familia.imagens_compartilhadas && !produto.image && !capaNova) {
+      setErro("Selecione uma capa.");
+      return;
+    }
+    travado.current = true;
+    setOcupado(true);
+    setErro("");
+    try {
+      if (
+        !(await confirm({
+          titulo: "Salvar cadastro?",
+          mensagem: `Alterar ${produto.sku} · ${dados.name}? O estoque não será alterado.`,
+          textoConfirmar: "Salvar",
+          textoCancelar: "Voltar",
+        }))
+      )
+        return;
+      await withLoading(
+        () =>
+          editarProdutoAdmin({
+            produto,
+            familia,
+            dados: {
+              ...dados,
+              price: preco,
+              preco_pix: pix,
+              atributos_valores: Object.fromEntries(
+                Object.entries(dados.atributos_valores || {})
+                  .map(([k, v]) => [k, String(v).trim()])
+                  .filter(([, v]) => v),
+              ),
+            },
+            capaNova,
+            galeria,
+            extras,
+          }),
+        "Salvando cadastro e imagens...",
+      );
+      await alert({
+        tipo: "sucesso",
+        titulo: "Cadastro atualizado",
+        mensagem: `Produto ${produto.sku} atualizado com sucesso.`,
+      });
+      navigate("/", { replace: true });
+    } catch (e) {
+      // Diagnóstico da RPC sem registrar credenciais nem dados do produto.
+      console.error("Erro ao salvar produto:", {
+        code: e?.code,
+        message: e?.message,
+        details: e?.details,
+        hint: e?.hint,
+      });
+      setErro(
+        e.message ||
+          "Não foi possível salvar. Reabra o cadastro para conferir antes de repetir.",
+      );
+    } finally {
+      travado.current = false;
+      setOcupado(false);
+    }
+  };
+  if (carregando) return null;
+  if (!dados)
+    return (
+      <main className="p-5">
+        <p role="alert" className="text-red-600">
+          {erro}
+        </p>
+        <Link to="/">Voltar</Link>
+      </main>
+    );
+  const imagem =
+    preview ||
+    urlImagemProduto(
+      familia.imagens_compartilhadas ? familia.image : produto.image,
+    );
+  const textField = (name, label, required = false) => (
+    <label key={name} className="block text-sm">
+      {label}
+      {required ? " *" : ""}
+      <input
+        className={campo}
+        name={name}
+        value={dados[name]}
+        onChange={mudar}
+        required={required}
+        maxLength={150}
+      />
+    </label>
+  );
   return (
     <main className="max-w-5xl mx-auto p-4 space-y-4">
-      <div className="flex flex-wrap gap-2 justify-between items-center"><h1 className="text-2xl font-bold">Editar cadastro</h1><button type="button" className="border border-slate-300 rounded-lg p-2 text-sm" disabled={ocupado} onClick={()=>setRevisao(a=>a+1)}>Recarregar cadastro</button></div>
+      <div className="flex flex-wrap gap-2 justify-between items-center">
+        <h1 className="text-2xl font-bold">Editar cadastro</h1>
+        <button
+          type="button"
+          className="border border-slate-300 rounded-lg p-2 text-sm"
+          disabled={ocupado}
+          onClick={() => setRevisao((a) => a + 1)}
+        >
+          Recarregar cadastro
+        </button>
+      </div>
       <form onSubmit={salvar} className="space-y-4">
-        <fieldset disabled={ocupado} className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4">
+        <fieldset
+          disabled={ocupado}
+          className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4"
+        >
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {[["SKU",produto.sku],["Família",familia.nome],["Estoque disponível",produto.stock]].map(([l,v])=><div key={l} className="p-3 border border-slate-200 rounded-lg"><p className="text-xs text-slate-500">{l}</p><p className="font-medium">{v}</p></div>)}
+            {[
+              ["SKU", produto.sku],
+              ["Família", familia.nome],
+              ["Estoque disponível", produto.stock],
+            ].map(([l, v]) => (
+              <div key={l} className="p-3 border border-slate-200 rounded-lg">
+                <p className="text-xs text-slate-500">{l}</p>
+                <p className="font-medium">{v}</p>
+              </div>
+            ))}
           </div>
-          <p className="text-xs text-slate-500">SKU e família permanecem vinculados; quantidade é alterada somente pela gestão de estoque.</p>
+          <p className="text-xs text-slate-500">
+            SKU e família permanecem vinculados; quantidade é alterada somente
+            pela gestão de estoque.
+          </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {textField("name","Nome do produto",true)}
-            <label className="text-sm">Preço (R$) *<input name="price" type="number" className={campo} min="0.01" step="0.01" required value={dados.price} onChange={mudar}/></label>
-            <label className="text-sm">Gênero *<select name="gender" required className={campo} value={dados.gender} onChange={mudar}>{["Unissex","Masculino","Feminino"].map(g=><option key={g}>{g}</option>)}</select></label>
-            {textField("color","Cor",familia.varia_cor===true)}
-            {(familia.category==="Acessórios"||familia.varia_tamanho||dados.tamanho)&&textField("tamanho","Tamanho",familia.varia_tamanho===true)}
-            {(familia.category==="Relógios"||familia.varia_material_caixa||dados.caseMaterial)&&textField("caseMaterial","Material da caixa",familia.varia_material_caixa===true)}
-            {(familia.category==="Relógios"||familia.varia_material_pulseira||dados.strapMaterial)&&textField("strapMaterial","Material da pulseira",familia.varia_material_pulseira===true)}
-            {(familia.category==="Acessórios"||dados.material)&&textField("material","Material")}
-            {(familia.category==="Acessórios"||dados.banho)&&textField("banho","Banho")}
+            {textField("name", "Nome do produto", true)}
+            <label className="text-sm">
+              Preço (R$) *
+              <input
+                name="price"
+                type="number"
+                className={campo}
+                min="0.01"
+                step="0.01"
+                required
+                value={dados.price}
+                onChange={mudar}
+              />
+            </label>
+            <label className="text-sm">
+              Preço no Pix (R$), opcional
+              <input
+                name="preco_pix"
+                type="number"
+                min="0.01"
+                step="0.01"
+                className={campo}
+                value={dados.preco_pix}
+                onChange={mudar}
+                placeholder="Sem desconto"
+              />
+            </label>
+            {Number(dados.price) > 0 &&
+              Number(dados.preco_pix) > 0 &&
+              Number(dados.preco_pix) < Number(dados.price) && (
+                <p className="text-sm text-green-700">
+                  Desconto no Pix:{" "}
+                  {(
+                    (1 - Number(dados.preco_pix) / Number(dados.price)) *
+                    100
+                  ).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}
+                  % OFF · Economia de{" "}
+                  {(
+                    Number(dados.price) - Number(dados.preco_pix)
+                  ).toLocaleString("pt-BR", {
+                    style: "currency",
+                    currency: "BRL",
+                  })}
+                </p>
+              )}
+
+            <label className="text-sm">
+              Gênero *
+              <select
+                name="gender"
+                required
+                className={campo}
+                value={dados.gender}
+                onChange={mudar}
+              >
+                {["Unissex", "Masculino", "Feminino"].map((g) => (
+                  <option key={g}>{g}</option>
+                ))}
+              </select>
+            </label>
+            {atributos.map((a) => (
+              <label key={a.id} className="block text-sm">
+                {a.nome}
+                <input
+                  type="text"
+                  maxLength={250}
+                  className={campo}
+                  value={dados.atributos_valores?.[a.slug] ?? ""}
+                  onChange={(e) =>
+                    setDados((prev) => ({
+                      ...prev,
+                      atributos_valores: {
+                        ...prev.atributos_valores,
+                        [a.slug]: e.target.value,
+                      },
+                    }))
+                  }
+                />
+              </label>
+            ))}
           </div>
-          <label className="block text-sm">Descrição<textarea name="description" rows={4} maxLength={5000} className={campo} value={dados.description} onChange={mudar}/></label>
-          <label className="flex gap-2 items-center"><input type="checkbox" name="active" checked={dados.active} onChange={mudar}/> Produto ativo na loja</label>
+          <label className="block text-sm">
+            Descrição
+            <textarea
+              name="description"
+              rows={4}
+              maxLength={5000}
+              className={campo}
+              value={dados.description}
+              onChange={mudar}
+            />
+          </label>
+          <label className="flex gap-2 items-center">
+            <input
+              type="checkbox"
+              name="active"
+              checked={dados.active}
+              onChange={mudar}
+            />{" "}
+            Produto ativo na loja
+          </label>
         </fieldset>
-        <fieldset disabled={ocupado} className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4">
+        <fieldset
+          disabled={ocupado}
+          className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4"
+        >
           <h2 className="text-lg font-bold">Imagens</h2>
-          {imagem&&<img src={imagem} alt="Capa do produto" className="w-40 aspect-[4/3] rounded-lg object-contain"/>}
-          {familia.imagens_compartilhadas?<p className="text-sm text-slate-500">Imagens compartilhadas e gerenciadas pela família.</p>:<>
-            <label className="block text-sm">Substituir capa<input type="file" accept="image/jpeg,image/png,image/webp" onChange={escolherCapa} className={campo}/></label>
-            {capaNova&&<button type="button" className="underline text-sm" onClick={()=>setCapaNova(null)}>Manter capa anterior</button>}
-            <div className="flex flex-wrap gap-2">{galeria.map((path,i)=><div key={i} className="border border-slate-200 rounded-lg p-2">
-              <img src={urlImagemProduto(path)} alt={`Imagem ${i+2}`} className="w-24 h-20 object-contain"/>
-              <button type="button" className="text-red-600 text-xs" onClick={()=>setGaleria(a=>a.filter((_,j)=>j!==i))}>Remover</button>
-            </div>)}</div>
-            <label className="block text-sm">Adicionar imagens<input type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={escolherExtras} className={campo}/></label>
-            {extras.map((f,i)=><div key={i} className="flex gap-2 items-center text-sm"><span className="break-all">{f.name}</span><button type="button" className="text-red-600" onClick={()=>setExtras(a=>a.filter((_,j)=>j!==i))}>Remover</button></div>)}
-          </>}
+          {imagem && (
+            <img
+              src={imagem}
+              alt="Capa do produto"
+              className="w-40 aspect-[4/3] rounded-lg object-contain"
+            />
+          )}
+          {familia.imagens_compartilhadas ? (
+            <p className="text-sm text-slate-500">
+              Imagens compartilhadas e gerenciadas pela família.
+            </p>
+          ) : (
+            <>
+              <label className="block text-sm">
+                Substituir capa
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={escolherCapa}
+                  className={campo}
+                />
+              </label>
+              {capaNova && (
+                <button
+                  type="button"
+                  className="underline text-sm"
+                  onClick={() => setCapaNova(null)}
+                >
+                  Manter capa anterior
+                </button>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {galeria.map((path, i) => (
+                  <div
+                    key={i}
+                    className="border border-slate-200 rounded-lg p-2"
+                  >
+                    <img
+                      src={urlImagemProduto(path)}
+                      alt={`Imagem ${i + 2}`}
+                      className="w-24 h-20 object-contain"
+                    />
+                    <button
+                      type="button"
+                      className="text-red-600 text-xs"
+                      onClick={() =>
+                        setGaleria((a) => a.filter((_, j) => j !== i))
+                      }
+                    >
+                      Remover
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <label className="block text-sm">
+                Adicionar imagens
+                <input
+                  type="file"
+                  multiple
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={escolherExtras}
+                  className={campo}
+                />
+              </label>
+              {extras.map((f, i) => (
+                <div key={i} className="flex gap-2 items-center text-sm">
+                  <span className="break-all">{f.name}</span>
+                  <button
+                    type="button"
+                    className="text-red-600"
+                    onClick={() =>
+                      setExtras((a) => a.filter((_, j) => j !== i))
+                    }
+                  >
+                    Remover
+                  </button>
+                </div>
+              ))}
+            </>
+          )}
         </fieldset>
-        {erro&&<p role="alert" className="text-red-600">{erro}</p>}
-        <div className="flex gap-2 justify-end"><button type="button" disabled={ocupado} onClick={()=>navigate("/")} className="rounded-lg border border-slate-300 px-4 py-2">Cancelar</button><button type="submit" disabled={ocupado} className="rounded-lg bg-green-700 text-white px-4 py-2 disabled:opacity-50">Salvar alterações</button></div>
+        {erro && (
+          <p role="alert" className="text-red-600">
+            {erro}
+          </p>
+        )}
+        <div className="flex gap-2 justify-end">
+          <button
+            type="button"
+            disabled={ocupado}
+            onClick={() => navigate("/")}
+            className="rounded-lg border border-slate-300 px-4 py-2"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={ocupado}
+            className="rounded-lg bg-green-700 text-white px-4 py-2 disabled:opacity-50"
+          >
+            Salvar alterações
+          </button>
+        </div>
       </form>
     </main>
   );
@@ -5417,8 +5848,7 @@ export default EditarProdutoPage;
 ARQUIVO: src\pages\CadastroEstoque\Cadastro\FamilyForm.jsx
 ======================================================================
 
-
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
@@ -5431,6 +5861,10 @@ import { useAlert } from "../../../contexts/AlertContext";
 import { cadastrarFamilia } from "../../../services/familiasService";
 
 import ProductImages from "./ProductImages";
+import {
+  listarCategoriasAtivas,
+  listarTiposAtivosCategoria,
+} from "../../../services/categoriasService";
 
 const estadoInicial = {
   nome: "",
@@ -5443,25 +5877,111 @@ const estadoInicial = {
   varia_material_caixa: false,
   varia_material_pulseira: false,
   ativo: true,
-};
-
-const tiposProduto = {
-  Relógios: ["Analógico", "Digital", "Híbrido"],
-  Acessórios: [
-    "Anel",
-    "Colar",
-    "Pulseira",
-    "Brinco",
-    "Tornozeleira",
-    "Conjunto",
-    "Pingente",
-  ],
+  atributos_configurados: {},
 };
 
 const FamilyForm = ({ onSuccess, onCancel }) => {
   const [familia, setFamilia] = useState(estadoInicial);
   const [salvando, setSalvando] = useState(false);
+  const [categorias, setCategorias] = useState([]);
+  const [tipos, setTipos] = useState([]);
+  const [carregandoCategorias, setCarregandoCategorias] = useState(true);
+  const [carregandoTipos, setCarregandoTipos] = useState(false);
+  const [erroCatalogo, setErroCatalogo] = useState("");
+  useEffect(() => {
+    let ativo = true;
+    listarCategoriasAtivas()
+      .then((d) => {
+        if (ativo) setCategorias(d);
+      })
+      .catch((e) => {
+        if (ativo)
+          setErroCatalogo(e.message || "Erro ao consultar categorias.");
+      })
+      .finally(() => {
+        if (ativo) setCarregandoCategorias(false);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, []);
+  const categoriaSelecionada = categorias.find(
+    (c) => c.nome === familia.category,
+  );
+  useEffect(() => {
+    let ativo = true;
+    setTipos([]);
+    if (!categoriaSelecionada?.id) {
+      setCarregandoTipos(false);
+      return;
+    }
+    setCarregandoTipos(true);
+    setErroCatalogo("");
+    listarTiposAtivosCategoria(categoriaSelecionada.id)
+      .then((d) => {
+        if (ativo) setTipos(d);
+      })
+      .catch((e) => {
+        if (ativo) setErroCatalogo(e.message || "Erro ao consultar tipos.");
+      })
+      .finally(() => {
+        if (ativo) setCarregandoTipos(false);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [categoriaSelecionada?.id]);
 
+  const [atributos, setAtributos] = useState([]);
+  const [carregandoAtributos, setCarregandoAtributos] = useState(false);
+  useEffect(() => {
+    let ativo = true;
+    setAtributos([]);
+    if (!categoriaSelecionada?.id) return;
+    setCarregandoAtributos(true);
+    supabase
+      .from("categoria_atributos")
+      .select(
+        "atributo_id, obrigatorio, atributo:atributos_produtos(id,nome,slug,ativo,ordem)",
+      )
+      .eq("categoria_id", categoriaSelecionada.id)
+      .eq("disponivel", true)
+      .then(({ data, error }) => {
+        if (error) throw error;
+        if (ativo)
+          setAtributos(
+            (data || [])
+              .filter((x) => x.atributo?.ativo)
+              .sort((a, b) => a.atributo.ordem - b.atributo.ordem),
+          );
+      })
+      .catch((e) => {
+        if (ativo)
+          setErroCatalogo(e.message || "Erro ao carregar características.");
+      })
+      .finally(() => {
+        if (ativo) setCarregandoAtributos(false);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [categoriaSelecionada?.id]);
+  const camposLegados = {
+    cor: "varia_cor",
+    tamanho: "varia_tamanho",
+    "material-caixa": "varia_material_caixa",
+    "material-pulseira": "varia_material_pulseira",
+  };
+  const alterarAtributo = (slug, marcado) => {
+    setFamilia((anterior) => ({
+      ...anterior,
+      atributos_configurados: {
+        ...anterior.atributos_configurados,
+        [slug]: marcado,
+      },
+      ...(camposLegados[slug] ? { [camposLegados[slug]]: marcado } : {}),
+    }));
+  };
   const [imagemCapa, setImagemCapa] = useState(null);
   const [imagensExtras, setImagensExtras] = useState([]);
 
@@ -5509,6 +6029,7 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
           varia_cor: false,
           varia_material_caixa: false,
           varia_material_pulseira: false,
+          atributos_configurados: {},
         };
       }
 
@@ -5529,7 +6050,12 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
     const nome = familia.nome.trim();
     const brand = familia.brand.trim();
 
-    if (!nome || !brand || !familia.category || !familia.tipo) {
+    if (
+      !nome ||
+      !brand ||
+      !categoriaSelecionada ||
+      !tipos.some((t) => t.nome === familia.tipo)
+    ) {
       await alert({
         tipo: "aviso",
         titulo: "Campos obrigatórios",
@@ -5538,6 +6064,21 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
       return;
     }
 
+    if (
+      carregandoCategorias ||
+      carregandoTipos ||
+      carregandoAtributos ||
+      erroCatalogo
+    )
+      return;
+    if (familia.imagens_compartilhadas && !imagemCapa) {
+      await alert({
+        tipo: "aviso",
+        titulo: "Imagem obrigatória",
+        mensagem: "Selecione a imagem de capa da família.",
+      });
+      return;
+    }
     const confirmado = await confirm({
       titulo: "Confirmar cadastro",
       mensagem: `Deseja cadastrar a família "${nome}"?`,
@@ -5560,16 +6101,6 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
         imagemCapa,
         imagensExtras,
       );
-
-      if (familia.imagens_compartilhadas && !imagemCapa) {
-        await alert({
-          tipo: "aviso",
-          titulo: "Imagem obrigatória",
-          mensagem: "Selecione a imagem de capa da família.",
-        });
-
-        return;
-      }
 
       hideLoading();
 
@@ -5661,13 +6192,20 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
               value={familia.category}
               onChange={atualizarCampo}
               className={inputClass}
+              disabled={carregandoCategorias || salvando}
               required
             >
-              <option value="">Selecione a categoria</option>
+              <option value="">
+                {carregandoCategorias
+                  ? "Carregando categorias..."
+                  : "Selecione a categoria"}
+              </option>
 
-              <option value="Relógios">Relógios</option>
-
-              <option value="Acessórios">Acessórios</option>
+              {categorias.map((categoria) => (
+                <option key={categoria.id} value={categoria.nome}>
+                  {categoria.nome}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -5681,14 +6219,14 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
               value={familia.tipo}
               onChange={atualizarCampo}
               className={inputClass}
-              disabled={!familia.category}
+              disabled={!familia.category || carregandoTipos}
               required
             >
               <option value="">Selecione o tipo</option>
 
-              {(tiposProduto[familia.category] || []).map((tipo) => (
-                <option key={tipo} value={tipo}>
-                  {tipo}
+              {tipos.map((t) => (
+                <option key={t.id} value={t.nome}>
+                  {t.nome}
                 </option>
               ))}
             </select>
@@ -5708,68 +6246,38 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
           desta família.
         </p>
 
+        {carregandoAtributos && (
+          <p role="status" className="text-sm text-slate-500">
+            Carregando características...
+          </p>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* COR - AMBAS AS CATEGORIAS */}
-
-          <label className="flex items-center gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              name="varia_cor"
-              checked={familia.varia_cor}
-              onChange={atualizarCampo}
-              className="w-5 h-5 accent-blue-600"
-            />
-
-            <span className="font-medium">Cor</span>
-          </label>
-
-          {/* TAMANHO - SOMENTE ACESSÓRIOS */}
-
-          {familia.category === "Acessórios" && (
-            <label className="flex items-center gap-3 cursor-pointer">
+          {atributos.map(({ atributo, obrigatorio }) => (
+            <label
+              key={atributo.id}
+              className="flex items-center gap-3 cursor-pointer"
+            >
               <input
                 type="checkbox"
-                name="varia_tamanho"
-                checked={familia.varia_tamanho}
-                onChange={atualizarCampo}
+                checked={familia.atributos_configurados[atributo.slug] === true}
+                onChange={(e) =>
+                  alterarAtributo(atributo.slug, e.target.checked)
+                }
                 className="w-5 h-5 accent-blue-600"
               />
-
-              <span className="font-medium">Tamanho / comprimento</span>
+              <span className="font-medium">
+                {atributo.nome}
+                {obrigatorio ? " (obrigatório no produto)" : ""}
+              </span>
             </label>
-          )}
-
-          {/* MATERIAL DA CAIXA - RELÓGIOS */}
-
-          {familia.category === "Relógios" && (
-            <label className="flex items-center gap-3 cursor-pointer">
-              <input
-                type="checkbox"
-                name="varia_material_caixa"
-                checked={familia.varia_material_caixa}
-                onChange={atualizarCampo}
-                className="w-5 h-5 accent-blue-600"
-              />
-
-              <span className="font-medium">Material da caixa</span>
-            </label>
-          )}
-
-          {/* MATERIAL DA PULSEIRA - RELÓGIOS */}
-
-          {familia.category === "Relógios" && (
-            <label className="flex items-center gap-3 cursor-pointer">
-              <input
-                type="checkbox"
-                name="varia_material_pulseira"
-                checked={familia.varia_material_pulseira}
-                onChange={atualizarCampo}
-                className="w-5 h-5 accent-blue-600"
-              />
-
-              <span className="font-medium">Material da pulseira</span>
-            </label>
-          )}
+          ))}
+          {!carregandoAtributos &&
+            familia.category &&
+            atributos.length === 0 && (
+              <p className="text-sm text-slate-500">
+                Nenhuma característica habilitada para esta categoria.
+              </p>
+            )}
         </div>
 
         {/* STATUS */}
@@ -5926,7 +6434,13 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
 
         <button
           type="submit"
-          disabled={salvando}
+          disabled={
+            salvando ||
+            carregandoCategorias ||
+            carregandoTipos ||
+            carregandoAtributos ||
+            !!erroCatalogo
+          }
           className="bg-slate-950 hover:bg-slate-700 text-white px-8 py-3 rounded-lg flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <FontAwesomeIcon icon={faFloppyDisk} />
@@ -6291,14 +6805,10 @@ const estadoInicial = {
   name: "",
   description: "",
   price: "",
+  preco_pix: "",
   feminine: false,
   gender: "Unissex",
-  color: "",
-  caseMaterial: "",
-  strapMaterial: "",
-  material: "",
-  banho: "",
-  tamanho: "",
+  atributos_valores: {},
   active: true,
 };
 
@@ -6306,6 +6816,66 @@ const ProductForm = ({ onSave }) => {
   const [produto, setProduto] = useState(estadoInicial);
 
   const [familiaSelecionada, setFamiliaSelecionada] = useState(null);
+  const [atributos, setAtributos] = useState([]);
+  const [carregandoAtributos, setCarregandoAtributos] = useState(false);
+  const [erroAtributos, setErroAtributos] = useState("");
+  useEffect(() => {
+    let ativo = true;
+    setAtributos([]);
+    setErroAtributos("");
+    if (!familiaSelecionada?.id) return;
+    setCarregandoAtributos(true);
+    const carregar = async () => {
+      try {
+        const { data: familia, error: erroFamilia } = await supabase
+          .from("familias_produtos")
+          .select("atributos_configurados,categoria_id")
+          .eq("id", familiaSelecionada.id)
+          .single();
+        if (erroFamilia) throw erroFamilia;
+        const slugs = Object.entries(familia.atributos_configurados || {})
+          .filter(([, habilitado]) => habilitado === true)
+          .map(([slug]) => slug);
+        if (!slugs.length) return;
+        const { data: catalogo, error: erroCatalogo } = await supabase
+          .from("atributos_produtos")
+          .select("id,nome,slug,ordem")
+          .in("slug", slugs)
+          .order("ordem");
+        if (erroCatalogo) throw erroCatalogo;
+        let obrigatorios = new Set();
+        if (familia.categoria_id) {
+          const { data: regras, error: erroRegras } = await supabase
+            .from("categoria_atributos")
+            .select("atributo_id,obrigatorio")
+            .eq("categoria_id", familia.categoria_id)
+            .eq("disponivel", true);
+          if (erroRegras) throw erroRegras;
+          obrigatorios = new Set(
+            (regras || [])
+              .filter((r) => r.obrigatorio)
+              .map((r) => Number(r.atributo_id)),
+          );
+        }
+        if (ativo)
+          setAtributos(
+            (catalogo || []).map((a) => ({
+              ...a,
+              obrigatorio: obrigatorios.has(Number(a.id)),
+            })),
+          );
+      } catch (e) {
+        if (ativo)
+          setErroAtributos(e.message || "Falha ao carregar características.");
+      } finally {
+        if (ativo) setCarregandoAtributos(false);
+      }
+    };
+    carregar();
+    return () => {
+      ativo = false;
+    };
+  }, [familiaSelecionada?.id]);
 
   const [formKey, setFormKey] = useState(0);
 
@@ -6353,12 +6923,7 @@ const ProductForm = ({ onSave }) => {
     setProduto((anterior) => ({
       ...anterior,
       name: familia?.nome || "",
-      color: "",
-      tamanho: "",
-      caseMaterial: "",
-      strapMaterial: "",
-      material: "",
-      banho: "",
+      atributos_valores: {},
     }));
 
     // Limpa imagens individuais ao trocar de família
@@ -6460,31 +7025,15 @@ const ProductForm = ({ onSave }) => {
       return;
     }
 
-    // Validação das variações
-    if (familiaSelecionada.varia_cor && !produto.color.trim()) {
-      alert("Informe a cor do produto.");
-      return;
-    }
-
-    if (familiaSelecionada.varia_tamanho && !produto.tamanho.trim()) {
-      alert("Informe o tamanho do produto.");
-      return;
-    }
-
-    if (
-      familiaSelecionada.varia_material_caixa &&
-      !produto.caseMaterial.trim()
-    ) {
-      alert("Informe o material da caixa.");
-      return;
-    }
-
-    if (
-      familiaSelecionada.varia_material_pulseira &&
-      !produto.strapMaterial.trim()
-    ) {
-      alert("Informe o material da pulseira.");
-      return;
+    if (carregandoAtributos || erroAtributos) return;
+    for (const atributo of atributos) {
+      if (
+        atributo.obrigatorio &&
+        !String(produto.atributos_valores[atributo.slug] || "").trim()
+      ) {
+        alert(`Informe ${atributo.nome}.`);
+        return;
+      }
     }
 
     const preco = Number(produto.price);
@@ -6501,6 +7050,19 @@ const ProductForm = ({ onSave }) => {
       return;
     }
 
+    const pix = produto.preco_pix === "" ? null : Number(produto.preco_pix);
+    if (
+      pix !== null &&
+      (!Number.isFinite(pix) ||
+        pix <= 0 ||
+        pix > preco ||
+        !/^\d+(\.\d{1,2})?$/.test(String(produto.preco_pix)))
+    ) {
+      alert(
+        "O preço Pix deve ser positivo, ter até duas casas decimais e não superar o preço normal.",
+      );
+      return;
+    }
     // DADOS DO PRODUTO
 
     const dadosProduto = {
@@ -6515,25 +7077,17 @@ const ProductForm = ({ onSave }) => {
       feminine: produto.gender === "Feminino",
 
       price: preco,
+      preco_pix: pix,
       stock: 0,
 
-      caseMaterial:
-        familiaSelecionada.category === "Relógios"
-          ? produto.caseMaterial
-          : null,
-
-      strapMaterial:
-        familiaSelecionada.category === "Relógios"
-          ? produto.strapMaterial
-          : null,
-
-      material:
-        familiaSelecionada.category === "Acessórios" ? produto.material : null,
-
-      banho: familiaSelecionada.category === "Acessórios" ? produto.banho : null,
-
-      tamanho:
-        familiaSelecionada.category === "Acessórios" ? produto.tamanho : null,
+      atributos_valores: Object.fromEntries(
+        atributos
+          .map((a) => [
+            a.slug,
+            String(produto.atributos_valores[a.slug] || "").trim(),
+          ])
+          .filter(([, valor]) => valor.length > 0),
+      ),
 
       image: imagensCompartilhadas ? null : imagemCapa,
       images: imagensCompartilhadas ? [] : imagensExtras,
@@ -6571,204 +7125,144 @@ const ProductForm = ({ onSave }) => {
 
       {familiaSelecionada && (
         <>
-          {/* IDENTIFICAÇÃO */}
-
-          <section className="bg-stone-100 rounded-xl shadow-md p-6">
+          {/* IDENTIFICAÇÃO E CAPA */}
+          <section className="bg-[#353537] text-white rounded-xl shadow-md p-5 sm:p-6">
             <h2 className="text-xl font-bold mb-5">Identificação do produto</h2>
-
-            <div className="flex flex-col md:flex-row gap-6">
-              {/* CAPA INDIVIDUAL */}
-
-              {!familiaSelecionada.imagens_compartilhadas && (
-                <div className="flex flex-col items-center md:items-start">
-                  <span className={labelClass}>Imagem de capa</span>
-
-                  <label className="relative flex items-center justify-center w-40 h-40 bg-white border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl cursor-pointer overflow-hidden transition">
-                    {previewCapa ? (
-                      <img
-                        src={previewCapa}
-                        alt="Imagem de capa"
-                        className="w-full h-full object-contain p-2"
-                      />
-                    ) : (
-                      <div className="flex flex-col items-center gap-2 text-slate-400">
-                        <FontAwesomeIcon icon={faImage} size="2x" />
-
-                        <span className="text-xs text-center">
-                          Selecionar capa
-                        </span>
-                      </div>
-                    )}
-
+            <div className="grid grid-cols-1 sm:grid-cols-[120px_minmax(0,1fr)] gap-5">
+              <div>
+                <p className="text-xs font-medium mb-2">Imagem de capa</p>
+                {familiaSelecionada.imagens_compartilhadas ? (
+                  familiaSelecionada.image ? (
+                    <img
+                      src={obterUrlImagem(familiaSelecionada.image)}
+                      alt="Capa compartilhada"
+                      className="w-[120px] h-[120px] object-contain rounded-xl border border-white/20 bg-[#292929]"
+                    />
+                  ) : (
+                    <p className="text-xs text-slate-300">
+                      Capa definida pela família.
+                    </p>
+                  )
+                ) : (
+                  <>
+                    <label
+                      htmlFor="capa-produto"
+                      className="flex w-[120px] h-[120px] cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-500 bg-[#292929] text-slate-300 hover:border-amber-400"
+                    >
+                      {previewCapa ? (
+                        <img
+                          src={previewCapa}
+                          alt="Prévia da capa"
+                          className="h-full w-full rounded-xl object-contain"
+                        />
+                      ) : (
+                        <>
+                          <FontAwesomeIcon
+                            icon={faImage}
+                            className="text-2xl"
+                          />
+                          <span className="text-[11px] text-center">
+                            Selecionar capa
+                          </span>
+                        </>
+                      )}
+                    </label>
                     <input
+                      id="capa-produto"
                       ref={inputCapaRef}
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
                       onChange={selecionarCapa}
                       className="sr-only"
                     />
-                  </label>
-
-                  <p className="text-xs text-slate-500 mt-2 max-w-40 text-center">
-                    Clique para selecionar ou substituir.
-                  </p>
-                </div>
-              )}
-
-              {/* NOME */}
-
-              <div className="flex-1">
-                <label className={labelClass}>Nome do produto</label>
-
+                    <p className="mt-2 text-[11px] text-center text-slate-300 max-w-[120px]">
+                      Clique para selecionar ou substituir.
+                    </p>
+                  </>
+                )}
+              </div>
+              <div>
+                <label
+                  htmlFor="nome-produto"
+                  className="block text-xs font-medium mb-2"
+                >
+                  Nome do produto
+                </label>
                 <input
+                  id="nome-produto"
                   name="name"
                   value={produto.name}
                   onChange={atualizarCampo}
-                  className={inputClass}
-                  placeholder="Nome do produto"
                   required
+                  className="w-full rounded-lg border border-slate-500 bg-[#292929] px-3 py-2 text-white focus:ring-2 focus:ring-amber-500"
                 />
-
-                <p className="text-xs text-slate-500 mt-2">
+                <p className="text-xs text-slate-300 mt-2">
                   Nome preenchido automaticamente pela família.
                 </p>
               </div>
             </div>
           </section>
 
-          {/* CARACTERÍSTICAS */}
-
-          <section className="bg-stone-100 rounded-xl shadow-md p-6">
+          {/* CARACTERÍSTICAS DINÂMICAS */}
+          <section className="bg-[#353537] text-white rounded-xl shadow-md p-5 sm:p-6">
             <h2 className="text-xl font-bold mb-5">Características</h2>
-
+            {carregandoAtributos && (
+              <p role="status">Carregando características...</p>
+            )}
+            {erroAtributos && (
+              <p role="alert" className="text-red-300">
+                {erroAtributos}
+              </p>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* GÊNERO */}
-
               <div>
-                <label className={labelClass}>Gênero</label>
-
+                <label
+                  className="block text-xs font-medium mb-2"
+                  htmlFor="genero-produto"
+                >
+                  Gênero
+                </label>
                 <select
+                  id="genero-produto"
                   name="gender"
                   value={produto.gender}
                   onChange={atualizarCampo}
-                  className={inputClass}
+                  className="w-full rounded-lg border border-slate-500 bg-[#292929] px-3 py-2 text-white"
                 >
+                  <option value="Unissex">Unissex</option>
                   <option value="Masculino">Masculino</option>
                   <option value="Feminino">Feminino</option>
-                  <option value="Unissex">Unissex</option>
                 </select>
               </div>
-
-              {/* COR */}
-
-              <div>
-                <label className={labelClass}>
-                  Cor
-                  {familiaSelecionada.varia_cor && " *"}
-                </label>
-
-                <input
-                  name="color"
-                  value={produto.color}
-                  onChange={atualizarCampo}
-                  className={inputClass}
-                  placeholder="Cor do produto"
-                  required={familiaSelecionada.varia_cor}
-                />
-              </div>
-
-              {/* TAMANHO - ACESSÓRIOS */}
-
-              {familiaSelecionada.category === "Acessórios" && (
-                <div>
-                  <label className={labelClass}>
-                    Tamanho / comprimento
-                    {familiaSelecionada.varia_tamanho && " *"}
+              {atributos.map((atributo) => (
+                <div key={atributo.id}>
+                  <label
+                    className="block text-xs font-medium mb-2"
+                    htmlFor={`atributo-${atributo.id}`}
+                  >
+                    {atributo.nome}
+                    {atributo.obrigatorio ? " *" : ""}
                   </label>
-
                   <input
-                    name="tamanho"
-                    value={produto.tamanho}
-                    onChange={atualizarCampo}
-                    className={inputClass}
-                    placeholder="Ex: Aro 18 ou 20 cm"
-                    required={familiaSelecionada.varia_tamanho}
+                    id={`atributo-${atributo.id}`}
+                    type="text"
+                    required={atributo.obrigatorio}
+                    maxLength={250}
+                    value={produto.atributos_valores[atributo.slug] || ""}
+                    onChange={(e) =>
+                      setProduto((anterior) => ({
+                        ...anterior,
+                        atributos_valores: {
+                          ...anterior.atributos_valores,
+                          [atributo.slug]: e.target.value,
+                        },
+                      }))
+                    }
+                    className="w-full rounded-lg border border-slate-500 bg-[#292929] px-3 py-2 text-white focus:ring-2 focus:ring-amber-500"
+                    placeholder={`Informe ${atributo.nome.toLowerCase()}`}
                   />
                 </div>
-              )}
-
-              {/* RELÓGIOS */}
-
-              {familiaSelecionada.category === "Relógios" && (
-                <>
-                  <div>
-                    <label className={labelClass}>
-                      Material da caixa
-                      {familiaSelecionada.varia_material_caixa && " *"}
-                    </label>
-
-                    <input
-                      name="caseMaterial"
-                      value={produto.caseMaterial}
-                      onChange={atualizarCampo}
-                      className={inputClass}
-                      placeholder="Ex: Aço inoxidável"
-                      required={familiaSelecionada.varia_material_caixa}
-                    />
-                  </div>
-
-                  <div>
-                    <label className={labelClass}>
-                      Material da pulseira
-                      {familiaSelecionada.varia_material_pulseira && " *"}
-                    </label>
-
-                    <input
-                      name="strapMaterial"
-                      value={produto.strapMaterial}
-                      onChange={atualizarCampo}
-                      className={inputClass}
-                      placeholder="Ex: Couro"
-                      required={familiaSelecionada.varia_material_pulseira}
-                    />
-                  </div>
-                </>
-              )}
-
-              {/* ACESSÓRIOS */}
-
-              {familiaSelecionada.category === "Acessórios" && (
-                <>
-                  <div>
-                    <label className={labelClass}>Material</label>
-
-                    <input
-                      name="material"
-                      value={produto.material}
-                      onChange={atualizarCampo}
-                      className={inputClass}
-                      placeholder="Ex: Liga metálica"
-                    />
-                  </div>
-
-                  <div>
-                    <label className={labelClass}>Banho</label>
-
-                    <select
-                      name="banho"
-                      value={produto.banho}
-                      onChange={atualizarCampo}
-                      className={inputClass}
-                    >
-                      <option value="">Selecione</option>
-                      <option value="Ouro 18k">Ouro 18k</option>
-                      <option value="Ródio">Ródio</option>
-                      <option value="Prata">Prata</option>
-                      <option value="Sem banho">Sem banho</option>
-                    </select>
-                  </div>
-                </>
-              )}
+              ))}
             </div>
           </section>
 
@@ -6793,15 +7287,15 @@ const ProductForm = ({ onSave }) => {
           </section>
 
           {/* INFORMAÇÕES COMERCIAIS */}
-
           <section className="bg-stone-100 rounded-xl shadow-md p-6">
             <h2 className="text-xl font-bold mb-5">Informações comerciais</h2>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className={labelClass}>Preço (R$)</label>
-
+                <label htmlFor="preco-normal" className={labelClass}>
+                  Preço normal (R$)
+                </label>
                 <input
+                  id="preco-normal"
                   type="number"
                   name="price"
                   min="0.01"
@@ -6813,24 +7307,52 @@ const ProductForm = ({ onSave }) => {
                   required
                 />
               </div>
-
-              <div className="rounded-lg border border-slate-300 p-3 text-sm">
-                <p className="font-semibold">Estoque inicial: 0</p>
-                <p className="text-slate-500">Registre as mercadorias pela entrada de NF na Gestão de estoque.</p>
-              </div>
-
-              <div className="flex items-center gap-3">
+              <div>
+                <label htmlFor="preco-pix" className={labelClass}>
+                  Preço no Pix (R$), opcional
+                </label>
                 <input
-                  type="checkbox"
-                  name="active"
-                  checked={produto.active}
+                  id="preco-pix"
+                  type="number"
+                  name="preco_pix"
+                  min="0.01"
+                  step="0.01"
+                  value={produto.preco_pix}
                   onChange={atualizarCampo}
-                  className="w-5 h-5 accent-green-600"
+                  className={inputClass}
+                  placeholder="Sem desconto"
                 />
-
-                <label className="font-medium">Produto ativo</label>
               </div>
             </div>
+            {Number(produto.price) > 0 &&
+              Number(produto.preco_pix) > 0 &&
+              Number(produto.preco_pix) <= Number(produto.price) && (
+                <p className="mt-3 text-sm text-green-700">
+                  Desconto no Pix:{" "}
+                  {(
+                    (1 - Number(produto.preco_pix) / Number(produto.price)) *
+                    100
+                  ).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}
+                  % OFF
+                  {" · "}Economia de{" "}
+                  {(
+                    Number(produto.price) - Number(produto.preco_pix)
+                  ).toLocaleString("pt-BR", {
+                    style: "currency",
+                    currency: "BRL",
+                  })}
+                </p>
+              )}
+            <label className="mt-5 flex items-center gap-3 font-medium">
+              <input
+                type="checkbox"
+                name="active"
+                checked={produto.active}
+                onChange={atualizarCampo}
+                className="w-5 h-5 accent-green-600"
+              />
+              Produto ativo
+            </label>
           </section>
 
           {/* IMAGENS */}
@@ -7066,114 +7588,1240 @@ export default ProductImages;
 
 
 ======================================================================
-ARQUIVO: src\pages\CadastroEstoque\Cadastro\ProductVariations.jsx
+ARQUIVO: src\pages\CadastroEstoque\Categorias\Atributos\AtributosCategoria.jsx
 ======================================================================
 
-const ProductVariations = ({
-  variacao,
+const AtributosCategoria = ({
+  atributos = [],
+  configuracoes = [],
   onChange,
-  tamanho,
-  cor,
-  onTamanhoChange,
-  onCorChange,
+  desabilitado = false,
 }) => {
-  const inputClass =
-    "w-full border border-slate-300 rounded-lg px-3 py-2 bg-white outline-none focus:ring-2 focus:ring-blue-500";
+  const obterConfiguracao = (atributo) =>
+    configuracoes.find(
+      (item) => Number(item.atributo_id) === Number(atributo.id),
+    ) || {
+      atributo_id: atributo.id,
+      disponivel: false,
+      gera_variacao: false,
+      obrigatorio: false,
+      ordem: atributo.ordem,
+    };
 
-  const labelClass = "block text-sm font-medium text-slate-700 mb-1";
+  const atualizar = (atributo, campo, valor) => {
+    const atual = obterConfiguracao(atributo);
 
-  const atualizarVariacao = (campo, valor) => {
-    onChange((anterior) => ({
-      ...anterior,
+    const nova = {
+      ...atual,
       [campo]: valor,
-    }));
+    };
+
+    // Um atributo desativado não pode gerar
+    // variações nem ser obrigatório.
+    if (campo === "disponivel" && !valor) {
+      nova.gera_variacao = false;
+      nova.obrigatorio = false;
+    }
+
+    const restantes = configuracoes.filter(
+      (item) => Number(item.atributo_id) !== Number(atributo.id),
+    );
+
+    onChange([...restantes, nova]);
   };
 
   return (
-    <section className="bg-stone-100 rounded-xl shadow-md p-6">
-      <h2 className="text-xl font-bold mb-5">Variações do produto</h2>
+    <section className="space-y-4">
+      <div>
+        <h3 className="font-bold text-lg text-white">
+          Características da categoria
+        </h3>
 
-      {/* POSSUI VARIAÇÕES */}
-
-      <div className="mb-5">
-        <label className={labelClass}>Este produto possui variações?</label>
-
-        <select
-          value={variacao.possuiVariacao ? "sim" : "nao"}
-          onChange={(e) =>
-            onChange({
-              possuiVariacao: e.target.value === "sim",
-              variaTamanho: false,
-              variaCor: false,
-              grupo: "",
-            })
-          }
-          className={inputClass}
-        >
-          <option value="nao">Não</option>
-          <option value="sim">Sim</option>
-        </select>
+        <p className="text-xs text-slate-400 mt-1">
+          Escolha quais características estarão disponíveis e quais poderão
+          gerar variações de SKU.
+        </p>
       </div>
 
-      {variacao.possuiVariacao && (
-        <div className="space-y-5">
-          {/* CARACTERÍSTICAS VARIÁVEIS */}
+      <div className="space-y-2">
+        {atributos.map((atributo) => {
+          const config = obterConfiguracao(atributo);
 
-          <div>
-            <label className={labelClass}>Quais características variam?</label>
+          return (
+            <div
+              key={atributo.id}
+              className={`rounded-lg border p-3 ${
+                config.disponivel
+                  ? "border-amber-500/40 bg-amber-500/5"
+                  : "border-white/10 bg-[#242424]"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold text-white">{atributo.nome}</p>
 
-            <div className="flex flex-wrap gap-5 mt-3">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={variacao.variaTamanho}
-                  onChange={(e) =>
-                    atualizarVariacao("variaTamanho", e.target.checked)
-                  }
-                  className="w-5 h-5 accent-blue-600"
-                />
-                Tamanho
-              </label>
+                  <p className="text-xs text-slate-400">{atributo.slug}</p>
+                </div>
 
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={variacao.variaCor}
-                  onChange={(e) =>
-                    atualizarVariacao("variaCor", e.target.checked)
-                  }
-                  className="w-5 h-5 accent-blue-600"
-                />
-                Cor
-              </label>
+                <label className="flex items-center gap-2 text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={config.disponivel}
+                    disabled={desabilitado}
+                    onChange={(e) =>
+                      atualizar(atributo, "disponivel", e.target.checked)
+                    }
+                    className="h-4 w-4 accent-amber-500"
+                  />
+                  Disponível
+                </label>
+              </div>
             </div>
-          </div>
+          );
+        })}
+      </div>
 
-          {/* GRUPO */}
-
-          <div>
-            <label className={labelClass}>Grupo de produtos</label>
-
-            <input
-              type="text"
-              value={variacao.grupo}
-              onChange={(e) => atualizarVariacao("grupo", e.target.value)}
-              placeholder="Ex: Anel Elegance"
-              className={inputClass}
-              required
-            />
-
-            <p className="text-xs text-slate-500 mt-2">
-              Produtos do mesmo grupo serão exibidos juntos na loja.
-            </p>
-          </div>
-        </div>
+      {atributos.length === 0 && (
+        <p className="text-sm text-slate-400">
+          Nenhuma característica cadastrada.
+        </p>
       )}
     </section>
   );
 };
 
-export default ProductVariations;
+export default AtributosCategoria;
+
+
+======================================================================
+ARQUIVO: src\pages\CadastroEstoque\Categorias\CategoriaCard.jsx
+======================================================================
+
+const CategoriaCard = ({ categoria, onEditar }) => {
+  return (
+    <article className="rounded-xl border border-white/15 bg-[#292929] p-4 text-white">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="font-bold text-lg break-words">{categoria.nome}</h3>
+
+          <p className="text-xs text-slate-400 mt-1">
+            Identificador: {categoria.slug}
+          </p>
+        </div>
+
+        <span
+          className={`rounded-full px-2 py-1 text-xs font-semibold ${
+            categoria.ativo
+              ? "bg-green-900/50 text-green-300"
+              : "bg-red-900/50 text-red-300"
+          }`}
+        >
+          {categoria.ativo ? "Ativa" : "Inativa"}
+        </span>
+      </div>
+
+      <div className="flex items-center justify-between mt-4 border-t border-white/10 pt-3">
+        <span className="text-sm text-slate-300">Ordem: {categoria.ordem}</span>
+
+        <button
+          type="button"
+          onClick={() => onEditar(categoria)}
+          className="rounded-lg border border-amber-500/50 px-4 py-2 text-sm text-amber-300 hover:bg-amber-500/10"
+        >
+          Editar
+        </button>
+      </div>
+    </article>
+  );
+};
+
+export default CategoriaCard;
+
+
+======================================================================
+ARQUIVO: src\pages\CadastroEstoque\Categorias\CategoriaModal.jsx
+======================================================================
+
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+import TiposCategoria from "./Tipos/TiposCategoria";
+import AtributosCategoria from "./Atributos/AtributosCategoria";
+
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+
+import {
+  faLayerGroup,
+  faList,
+  faSliders,
+  faFloppyDisk,
+  faXmark,
+} from "@fortawesome/free-solid-svg-icons";
+
+// ==========================================
+// UTILITÁRIOS
+// ==========================================
+
+const gerarSlug = (texto) =>
+  String(texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
+// ==========================================
+// COMPONENTE
+// ==========================================
+
+const CategoriaModal = ({
+  categoria,
+  tiposIniciais = [],
+  atributosDisponiveis = [],
+  configuracoesIniciais = [],
+  onFechar,
+  onSalvar,
+  salvando = false,
+}) => {
+  // ========================================
+  // ESTADOS
+  // ========================================
+
+  const [formulario, setFormulario] = useState(() => ({
+    id: categoria?.id ?? null,
+    nome: categoria?.nome ?? "",
+    slug: categoria?.slug ?? "",
+    ativo: categoria?.ativo ?? true,
+    ordem: categoria?.ordem ?? 0,
+    mostrar_filtro: categoria?.mostrar_filtro ?? true,
+    destacar_filtro: categoria?.destacar_filtro ?? false,
+  }));
+
+  const [tipos, setTipos] = useState(tiposIniciais);
+
+  const [configuracoes, setConfiguracoes] = useState(configuracoesIniciais);
+
+  const [secaoAtiva, setSecaoAtiva] = useState("identificacao");
+
+  const [erro, setErro] = useState("");
+
+  const modalRef = useRef(null);
+  const nomeRef = useRef(null);
+
+  // ========================================
+  // CONTROLE DO MODAL
+  // ========================================
+
+  useEffect(() => {
+    const overflowAnterior = document.body.style.overflow;
+    const focoAnterior = document.activeElement;
+
+    document.body.style.overflow = "hidden";
+
+    nomeRef.current?.focus();
+
+    const controlarTeclado = (e) => {
+      if (e.key === "Escape" && !salvando) {
+        e.preventDefault();
+        onFechar();
+      }
+
+      if (e.key !== "Tab") return;
+
+      const controles = Array.from(
+        modalRef.current?.querySelectorAll(
+          `
+          input:not([disabled]),
+          select:not([disabled]),
+          textarea:not([disabled]),
+          button:not([disabled])
+          `,
+        ) || [],
+      ).filter((elemento) => elemento.getClientRects().length > 0);
+
+      if (!controles.length) return;
+
+      const primeiro = controles[0];
+      const ultimo = controles[controles.length - 1];
+
+      if (e.shiftKey && document.activeElement === primeiro) {
+        e.preventDefault();
+        ultimo.focus();
+      } else if (!e.shiftKey && document.activeElement === ultimo) {
+        e.preventDefault();
+        primeiro.focus();
+      }
+    };
+
+    document.addEventListener("keydown", controlarTeclado);
+
+    return () => {
+      document.body.style.overflow = overflowAnterior;
+      document.removeEventListener("keydown", controlarTeclado);
+      focoAnterior?.focus?.();
+    };
+  }, [onFechar, salvando]);
+
+  // ========================================
+  // ATUALIZAR CAMPOS
+  // ========================================
+
+  const atualizarCampo = (campo, valor) => {
+    setFormulario((anterior) => ({
+      ...anterior,
+      [campo]: valor,
+    }));
+  };
+
+  const alterarNome = (nome) => {
+    setFormulario((anterior) => ({
+      ...anterior,
+      nome,
+      slug: anterior.id ? anterior.slug : gerarSlug(nome),
+    }));
+  };
+
+  // ========================================
+  // VALIDAR E SALVAR
+  // ========================================
+
+  const enviar = async (e) => {
+    e.preventDefault();
+
+    if (salvando) return;
+
+    const nome = formulario.nome.trim();
+    const slug = formulario.slug.trim();
+    const ordem = Number(formulario.ordem);
+
+    if (nome.length < 2 || nome.length > 80) {
+      setErro("O nome deve ter entre 2 e 80 caracteres.");
+      setSecaoAtiva("identificacao");
+      return;
+    }
+
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) {
+      setErro("Identificador inválido.");
+      setSecaoAtiva("identificacao");
+      return;
+    }
+
+    if (!Number.isSafeInteger(ordem) || ordem < 0) {
+      setErro("Informe uma ordem válida.");
+      setSecaoAtiva("identificacao");
+      return;
+    }
+
+    // Validar tipos
+    for (const tipo of tipos) {
+      if (
+        !tipo.nome?.trim() ||
+        !tipo.slug ||
+        !Number.isSafeInteger(Number(tipo.ordem))
+      ) {
+        setErro("Existem tipos com informações inválidas.");
+        setSecaoAtiva("tipos");
+        return;
+      }
+    }
+
+    setErro("");
+
+    // Enviar todas as configurações para o componente pai.
+    await onSalvar({
+      categoria: {
+        ...formulario,
+        nome,
+        slug,
+        ordem,
+      },
+      tipos: tipos.map((tipo) => ({
+        id: tipo.id ?? null,
+        nome: tipo.nome.trim(),
+        slug: tipo.slug,
+        ativo: Boolean(tipo.ativo),
+        ordem: Number(tipo.ordem),
+      })),
+      atributos: atributosDisponiveis.map((atributo) => {
+        const configuracao = configuracoes.find(
+          (item) => Number(item.atributo_id) === Number(atributo.id),
+        );
+
+        const disponivel = configuracao?.disponivel === true;
+
+        return {
+          atributo_id: atributo.id,
+          disponivel,
+          gera_variacao: false,
+          obrigatorio: disponivel && configuracao?.obrigatorio === true,
+          ordem: Number(configuracao?.ordem ?? atributo.ordem ?? 0),
+        };
+      }),
+    });
+  };
+
+  // ========================================
+  // CLASSES
+  // ========================================
+
+  const inputClass =
+    "mt-2 block w-full rounded-lg border border-slate-500 bg-[#242424] p-3 text-white outline-none focus:ring-2 focus:ring-amber-500";
+
+  const secoes = [
+    {
+      id: "identificacao",
+      nome: "Categoria",
+      icone: faLayerGroup,
+    },
+    {
+      id: "tipos",
+      nome: "Tipos",
+      icone: faList,
+    },
+    {
+      id: "atributos",
+      nome: "Características",
+      icone: faSliders,
+    },
+  ];
+
+  // ========================================
+  // INTERFACE
+  // ========================================
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/75 backdrop-blur-sm p-2 sm:p-6"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !salvando) {
+          onFechar();
+        }
+      }}
+    >
+      <section
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="titulo-categoria"
+        className="
+          w-full max-w-3xl
+          max-h-[94dvh]
+          flex flex-col
+          overflow-hidden
+          rounded-2xl
+          border border-amber-500/30
+          bg-[#292929]
+          text-white
+          shadow-2xl
+        "
+      >
+        {/* CABEÇALHO */}
+
+        <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 sm:px-6 py-4 shrink-0">
+          <div className="min-w-0">
+            <h2 id="titulo-categoria" className="text-lg sm:text-xl font-bold">
+              {formulario.id ? "Configurar categoria" : "Nova categoria"}
+            </h2>
+
+            <p className="text-xs text-slate-400 mt-1">
+              Configure os tipos e características dos produtos.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onFechar}
+            disabled={salvando}
+            aria-label="Fechar"
+            className="shrink-0 p-2 text-slate-300 hover:text-white disabled:opacity-50"
+          >
+            <FontAwesomeIcon icon={faXmark} />
+          </button>
+        </div>
+
+        {/* NAVEGAÇÃO INTERNA */}
+
+        <div className="grid grid-cols-3 gap-2 border-b border-white/10 p-3 shrink-0">
+          {secoes.map((secao) => (
+            <button
+              key={secao.id}
+              type="button"
+              onClick={() => {
+                setSecaoAtiva(secao.id);
+                setErro("");
+              }}
+              className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 rounded-lg px-2 py-2.5 text-[11px] sm:text-sm font-semibold transition ${
+                secaoAtiva === secao.id
+                  ? "bg-amber-600 text-white"
+                  : "bg-[#353537] text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              <FontAwesomeIcon icon={secao.icone} />
+              {secao.nome}
+            </button>
+          ))}
+        </div>
+
+        {/* FORMULÁRIO */}
+
+        <form onSubmit={enviar} className="flex-1 min-h-0 flex flex-col">
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
+            {/* IDENTIFICAÇÃO */}
+
+            {secaoAtiva === "identificacao" && (
+              <div className="space-y-4">
+                <label className="block text-sm">
+                  Nome da categoria
+                  <input
+                    ref={nomeRef}
+                    required
+                    minLength={2}
+                    maxLength={80}
+                    value={formulario.nome}
+                    onChange={(e) => alterarNome(e.target.value)}
+                    className={inputClass}
+                    disabled={salvando}
+                  />
+                </label>
+
+                <label className="block text-sm">
+                  Identificador
+                  <input
+                    required
+                    value={formulario.slug}
+                    readOnly={Boolean(formulario.id)}
+                    onChange={(e) =>
+                      atualizarCampo("slug", gerarSlug(e.target.value))
+                    }
+                    className={inputClass}
+                    disabled={salvando}
+                  />
+                </label>
+
+                <label className="block text-sm">
+                  Ordem de exibição
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    required
+                    value={formulario.ordem}
+                    onChange={(e) => atualizarCampo("ordem", e.target.value)}
+                    className={inputClass}
+                    disabled={salvando}
+                  />
+                </label>
+
+                <label className="flex items-center gap-3 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={formulario.ativo}
+                    onChange={(e) => atualizarCampo("ativo", e.target.checked)}
+                    className="h-5 w-5 accent-amber-500"
+                    disabled={salvando}
+                  />
+                  Categoria ativa
+                </label>
+                <div className="border-t border-white/10 pt-4 space-y-4">
+                  <h3 className="text-sm font-semibold text-amber-400">
+                    Exibição no filtro da vitrine
+                  </h3>
+                  <label className="flex items-center gap-3 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={formulario.mostrar_filtro}
+                      disabled={salvando}
+                      onChange={(e) =>
+                        setFormulario((a) => ({
+                          ...a,
+                          mostrar_filtro: e.target.checked,
+                          destacar_filtro: e.target.checked
+                            ? a.destacar_filtro
+                            : false,
+                        }))
+                      }
+                      className="h-5 w-5 accent-amber-500"
+                    />{" "}
+                    Mostrar categoria no filtro
+                  </label>
+                  <label className="flex items-center gap-3 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={formulario.destacar_filtro}
+                      disabled={salvando || !formulario.mostrar_filtro}
+                      onChange={(e) =>
+                        atualizarCampo("destacar_filtro", e.target.checked)
+                      }
+                      className="h-5 w-5 accent-amber-500"
+                    />{" "}
+                    Destacar na barra principal
+                  </label>
+                  <p className="text-xs text-slate-400">
+                    Até duas categorias destacadas; as demais ficam em Outros.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* TIPOS */}
+
+            {secaoAtiva === "tipos" && (
+              <TiposCategoria
+                tipos={tipos}
+                onChange={setTipos}
+                desabilitado={salvando}
+              />
+            )}
+
+            {/* ATRIBUTOS */}
+
+            {secaoAtiva === "atributos" && (
+              <AtributosCategoria
+                atributos={atributosDisponiveis}
+                configuracoes={configuracoes}
+                onChange={setConfiguracoes}
+                desabilitado={salvando}
+              />
+            )}
+
+            {erro && (
+              <p
+                role="alert"
+                className="mt-4 rounded-lg border border-red-500/40 bg-red-950/30 p-3 text-sm text-red-300"
+              >
+                {erro}
+              </p>
+            )}
+          </div>
+
+          {/* RODAPÉ FIXO DO MODAL */}
+
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 border-t border-white/10 p-4 sm:px-6 shrink-0">
+            <button
+              type="button"
+              onClick={onFechar}
+              disabled={salvando}
+              className="rounded-lg border border-slate-500 px-5 py-2.5 disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+
+            <button
+              type="submit"
+              disabled={salvando}
+              className="rounded-lg bg-amber-600 px-5 py-2.5 font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <FontAwesomeIcon icon={faFloppyDisk} />
+
+              {salvando ? "Salvando..." : "Salvar configurações"}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>,
+    document.body,
+  );
+};
+
+export default CategoriaModal;
+
+
+======================================================================
+ARQUIVO: src\pages\CadastroEstoque\Categorias\CategoriasProdutos.jsx
+======================================================================
+
+import { useCallback, useEffect, useState } from "react";
+
+import CategoriaCard from "./CategoriaCard";
+import CategoriaModal from "./CategoriaModal";
+
+import {
+  listarCategorias,
+  listarAtributosProdutos,
+  consultarConfiguracaoCategoria,
+  salvarConfiguracaoCategoria,
+} from "../../../services/categoriasService";
+
+import { useAlert } from "../../../contexts/AlertContext";
+import { useLoading } from "../../../contexts/LoadingContext";
+
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+
+import { faPlus, faPen } from "@fortawesome/free-solid-svg-icons";
+
+// ==========================================
+// COMPONENTE PRINCIPAL
+// ==========================================
+
+const CategoriasProdutos = () => {
+  // ========================================
+  // ESTADOS
+  // ========================================
+
+  const [categorias, setCategorias] = useState([]);
+  const [atributosDisponiveis, setAtributosDisponiveis] = useState([]);
+
+  const [tiposIniciais, setTiposIniciais] = useState([]);
+  const [configuracoesIniciais, setConfiguracoesIniciais] = useState([]);
+
+  const [carregando, setCarregando] = useState(true);
+  const [carregandoModal, setCarregandoModal] = useState(false);
+
+  const [erro, setErro] = useState("");
+
+  const [categoriaEditando, setCategoriaEditando] = useState(null);
+
+  const [modalAberto, setModalAberto] = useState(false);
+  const [salvando, setSalvando] = useState(false);
+
+  // ========================================
+  // CONTEXTOS
+  // ========================================
+
+  const { alert } = useAlert();
+
+  const { showLoading, hideLoading } = useLoading();
+
+  // ========================================
+  // CARREGAR CATEGORIAS E ATRIBUTOS
+  // ========================================
+
+  const carregar = useCallback(async () => {
+    setCarregando(true);
+    setErro("");
+
+    try {
+      const [listaCategorias, listaAtributos] = await Promise.all([
+        listarCategorias(),
+        listarAtributosProdutos(),
+      ]);
+
+      setCategorias(listaCategorias);
+      setAtributosDisponiveis(listaAtributos);
+    } catch (error) {
+      console.error("Erro ao carregar categorias:", error);
+
+      setErro(error.message || "Não foi possível carregar as categorias.");
+    } finally {
+      setCarregando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    carregar();
+  }, [carregar]);
+
+  // ========================================
+  // ABRIR NOVA CATEGORIA
+  // ========================================
+
+  const abrirNovo = () => {
+    if (salvando || carregandoModal) return;
+
+    setCategoriaEditando(null);
+    setTiposIniciais([]);
+    setConfiguracoesIniciais([]);
+
+    setModalAberto(true);
+  };
+
+  // ========================================
+  // ABRIR EDIÇÃO
+  // ========================================
+
+  const abrirEdicao = async (categoria) => {
+    if (salvando || carregandoModal) return;
+
+    setCarregandoModal(true);
+
+    showLoading("Carregando configuração da categoria...");
+
+    let configuracao = null;
+    let erroConsulta = null;
+
+    try {
+      configuracao = await consultarConfiguracaoCategoria(categoria.id);
+    } catch (error) {
+      console.error("Erro ao consultar configuração:", error);
+
+      erroConsulta =
+        error.message || "Não foi possível carregar a configuração.";
+    } finally {
+      hideLoading();
+      setCarregandoModal(false);
+    }
+
+    if (erroConsulta) {
+      await alert({
+        tipo: "erro",
+        titulo: "Erro na consulta",
+        mensagem: erroConsulta,
+      });
+
+      return;
+    }
+
+    setCategoriaEditando(categoria);
+    setTiposIniciais(configuracao.tipos);
+    setConfiguracoesIniciais(configuracao.configuracoes);
+
+    setModalAberto(true);
+  };
+
+  // ========================================
+  // FECHAR MODAL
+  // ========================================
+
+  const fecharModal = () => {
+    if (salvando) return;
+
+    setModalAberto(false);
+  };
+
+  // ========================================
+  // SALVAR CONFIGURAÇÃO
+  // ========================================
+
+  const salvar = async (dados) => {
+    if (salvando) return;
+
+    setSalvando(true);
+
+    showLoading("Salvando configurações da categoria...");
+
+    let erroSalvar = null;
+    let categoriaId = null;
+
+    try {
+      categoriaId = await salvarConfiguracaoCategoria(dados);
+
+      await carregar();
+
+      setModalAberto(false);
+    } catch (error) {
+      console.error("Erro ao salvar categoria:", error);
+
+      erroSalvar =
+        error.code === "23505"
+          ? "Já existe um registro com esse nome ou identificador."
+          : error.message || "Não foi possível salvar as configurações.";
+    } finally {
+      hideLoading();
+      setSalvando(false);
+    }
+
+    if (erroSalvar) {
+      await alert({
+        tipo: "erro",
+        titulo: "Erro ao salvar",
+        mensagem: erroSalvar,
+      });
+
+      return;
+    }
+
+    await alert({
+      tipo: "sucesso",
+      titulo: "Categoria configurada",
+      mensagem:
+        `As configurações da categoria foram salvas com sucesso. ` +
+        `Registro: ${categoriaId}.`,
+    });
+  };
+
+  // ========================================
+  // INTERFACE
+  // ========================================
+
+  return (
+    <div className="space-y-5 min-w-0">
+      {/* CABEÇALHO */}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold">Categorias de produtos</h2>
+
+          <p className="text-sm opacity-70 mt-1">
+            Gerencie categorias, tipos e características dos produtos.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={abrirNovo}
+          disabled={carregando || carregandoModal || salvando}
+          className="rounded-lg bg-slate-950 px-4 py-2 text-white hover:bg-slate-700 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+        >
+          <FontAwesomeIcon icon={faPlus} />
+          Nova categoria
+        </button>
+      </div>
+
+      {/* ERRO */}
+
+      {erro && (
+        <p role="alert" className="rounded-lg bg-red-100 p-3 text-red-700">
+          {erro}
+        </p>
+      )}
+
+      {/* LISTAGEM MOBILE */}
+
+      <div className="sm:hidden space-y-3">
+        {categorias.map((categoria) => (
+          <CategoriaCard
+            key={categoria.id}
+            categoria={categoria}
+            onEditar={abrirEdicao}
+          />
+        ))}
+      </div>
+
+      {/* LISTAGEM DESKTOP */}
+
+      <div className="hidden sm:block overflow-x-auto rounded-xl border border-slate-600">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-slate-800 text-white">
+            <tr>
+              <th className="p-3">Categoria</th>
+              <th className="p-3">Identificador</th>
+              <th className="p-3">Ordem</th>
+              <th className="p-3">Situação</th>
+              <th className="p-3 text-right">Ações</th>
+            </tr>
+          </thead>
+
+          <tbody className="divide-y divide-slate-600">
+            {categorias.map((categoria) => (
+              <tr key={categoria.id}>
+                <td className="p-3 font-semibold">{categoria.nome}</td>
+
+                <td className="p-3">{categoria.slug}</td>
+
+                <td className="p-3">{categoria.ordem}</td>
+
+                <td className="p-3">
+                  <span
+                    className={`rounded-full px-2 py-1 text-xs font-semibold ${
+                      categoria.ativo
+                        ? "bg-green-100 text-green-700"
+                        : "bg-red-100 text-red-700"
+                    }`}
+                  >
+                    {categoria.ativo ? "Ativa" : "Inativa"}
+                  </span>
+                </td>
+
+                <td className="p-3 text-right">
+                  <button
+                    type="button"
+                    onClick={() => abrirEdicao(categoria)}
+                    disabled={carregandoModal || salvando}
+                    aria-label={`Configurar ${categoria.nome}`}
+                    className="text-amber-500 hover:text-amber-400 cursor-pointer p-2 disabled:opacity-50"
+                  >
+                    <FontAwesomeIcon icon={faPen} />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* CARREGAMENTO */}
+
+      {carregando && (
+        <p role="status" className="text-sm opacity-70">
+          Carregando categorias...
+        </p>
+      )}
+
+      {/* LISTA VAZIA */}
+
+      {!carregando && !erro && categorias.length === 0 && (
+        <p className="text-sm opacity-70">Nenhuma categoria cadastrada.</p>
+      )}
+
+      {/* MODAL UNIFICADO */}
+
+      {modalAberto && (
+        <CategoriaModal
+          key={categoriaEditando?.id ?? "nova"}
+          categoria={categoriaEditando}
+          tiposIniciais={tiposIniciais}
+          atributosDisponiveis={atributosDisponiveis}
+          configuracoesIniciais={configuracoesIniciais}
+          salvando={salvando}
+          onFechar={fecharModal}
+          onSalvar={salvar}
+        />
+      )}
+    </div>
+  );
+};
+
+export default CategoriasProdutos;
+
+
+======================================================================
+ARQUIVO: src\pages\CadastroEstoque\Categorias\Tipos\TiposCategoria.jsx
+======================================================================
+
+import { useState } from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import {
+  faPlus,
+  faPen,
+  faCheck,
+  faXmark,
+} from "@fortawesome/free-solid-svg-icons";
+
+const gerarSlug = (texto) =>
+  String(texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
+const TiposCategoria = ({ tipos = [], onChange, desabilitado = false }) => {
+  const [novoNome, setNovoNome] = useState("");
+  const [editando, setEditando] = useState(null);
+  const [nomeEditando, setNomeEditando] = useState("");
+  const [erro, setErro] = useState("");
+
+  const adicionar = () => {
+    const nome = novoNome.trim();
+    const slug = gerarSlug(nome);
+
+    if (nome.length < 2 || nome.length > 80 || !slug) {
+      setErro("Informe um nome entre 2 e 80 caracteres.");
+      return;
+    }
+
+    if (tipos.some((tipo) => tipo.slug === slug)) {
+      setErro("Este tipo já está cadastrado na categoria.");
+      return;
+    }
+
+    const maiorOrdem = tipos.reduce(
+      (maior, tipo) => Math.max(maior, Number(tipo.ordem) || 0),
+      0,
+    );
+
+    onChange([
+      ...tipos,
+      {
+        id: null,
+        chaveLocal: crypto.randomUUID(),
+        nome,
+        slug,
+        ativo: true,
+        ordem: maiorOrdem + 1,
+      },
+    ]);
+
+    setNovoNome("");
+    setErro("");
+  };
+
+  const atualizarTipo = (chave, alteracoes) => {
+    onChange(
+      tipos.map((tipo) =>
+        (tipo.id ?? tipo.chaveLocal) === chave
+          ? { ...tipo, ...alteracoes }
+          : tipo,
+      ),
+    );
+  };
+
+  const salvarEdicao = (tipo) => {
+    const nome = nomeEditando.trim();
+
+    if (nome.length < 2 || nome.length > 80) {
+      setErro("Informe um nome entre 2 e 80 caracteres.");
+      return;
+    }
+
+    const chave = tipo.id ?? tipo.chaveLocal;
+
+    // Preserva o slug de tipos já cadastrados.
+    const slug = tipo.id ? tipo.slug : gerarSlug(nome);
+
+    if (
+      tipos.some(
+        (outro) =>
+          (outro.id ?? outro.chaveLocal) !== chave && outro.slug === slug,
+      )
+    ) {
+      setErro("Já existe um tipo com esse identificador.");
+      return;
+    }
+
+    atualizarTipo(chave, { nome, slug });
+    setEditando(null);
+    setErro("");
+  };
+
+  return (
+    <section className="space-y-4">
+      <div>
+        <h3 className="font-bold text-lg text-white">Tipos de produtos</h3>
+        <p className="text-xs text-slate-400 mt-1">
+          Cadastre os tipos disponíveis nesta categoria.
+        </p>
+      </div>
+
+      <div className="flex flex-col sm:flex-row gap-2">
+        <input
+          type="text"
+          value={novoNome}
+          disabled={desabilitado}
+          maxLength={80}
+          onChange={(e) => setNovoNome(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              adicionar();
+            }
+          }}
+          placeholder="Ex: Anel, Colar, Smartwatch..."
+          aria-label="Novo tipo de produto"
+          className="flex-1 min-w-0 rounded-lg border border-slate-500 bg-[#242424] p-3 text-white"
+        />
+
+        <button
+          type="button"
+          disabled={desabilitado || !novoNome.trim()}
+          onClick={adicionar}
+          className="rounded-lg bg-amber-600 px-4 py-2.5 text-white disabled:opacity-50 flex items-center justify-center gap-2"
+        >
+          <FontAwesomeIcon icon={faPlus} />
+          Adicionar
+        </button>
+      </div>
+
+      {erro && (
+        <p role="alert" className="text-sm text-red-300">
+          {erro}
+        </p>
+      )}
+
+      <div className="space-y-2 max-h-64 overflow-y-auto">
+        {tipos.map((tipo) => {
+          const chave = tipo.id ?? tipo.chaveLocal;
+          const emEdicao = editando === chave;
+
+          return (
+            <div
+              key={chave}
+              className="rounded-lg border border-white/15 bg-[#242424] p-3"
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex-1 min-w-0">
+                  {emEdicao ? (
+                    <input
+                      autoFocus
+                      value={nomeEditando}
+                      maxLength={80}
+                      disabled={desabilitado}
+                      onChange={(e) => setNomeEditando(e.target.value)}
+                      className="w-full rounded-lg border border-amber-500 bg-[#292929] p-2 text-white"
+                    />
+                  ) : (
+                    <>
+                      <p className="font-semibold text-white">{tipo.nome}</p>
+                      <p className="text-xs text-slate-400">{tipo.slug}</p>
+                    </>
+                  )}
+                </div>
+
+                {emEdicao ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={desabilitado}
+                      onClick={() => salvarEdicao(tipo)}
+                      aria-label="Salvar edição"
+                      className="text-green-400 p-2"
+                    >
+                      <FontAwesomeIcon icon={faCheck} />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setEditando(null)}
+                      aria-label="Cancelar edição"
+                      className="text-slate-300 p-2"
+                    >
+                      <FontAwesomeIcon icon={faXmark} />
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={desabilitado}
+                    onClick={() => {
+                      setEditando(chave);
+                      setNomeEditando(tipo.nome);
+                    }}
+                    aria-label={`Editar ${tipo.nome}`}
+                    className="text-amber-400 p-2"
+                  >
+                    <FontAwesomeIcon icon={faPen} />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 mt-3">
+                <label className="flex items-center gap-2 text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={tipo.ativo}
+                    disabled={desabilitado}
+                    onChange={(e) =>
+                      atualizarTipo(chave, {
+                        ativo: e.target.checked,
+                      })
+                    }
+                    className="accent-amber-500"
+                  />
+                  Tipo ativo
+                </label>
+
+                <label className="flex items-center gap-2 text-xs text-slate-300">
+                  Ordem
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={tipo.ordem}
+                    disabled={desabilitado}
+                    onChange={(e) =>
+                      atualizarTipo(chave, {
+                        ordem: e.target.value,
+                      })
+                    }
+                    className="w-16 rounded border border-slate-500 bg-[#292929] p-1.5 text-white"
+                  />
+                </label>
+              </div>
+            </div>
+          );
+        })}
+
+        {tipos.length === 0 && (
+          <p className="text-sm text-slate-400 py-3">Nenhum tipo adicionado.</p>
+        )}
+      </div>
+    </section>
+  );
+};
+
+export default TiposCategoria;
 
 
 ======================================================================
@@ -7475,109 +9123,291 @@ export default EstoqueMovimentoForm;
 ARQUIVO: src\pages\CadastroEstoque\Estoque\EstoquePage.jsx
 ======================================================================
 
+import { useNavigate } from "react-router-dom";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faPen } from "@fortawesome/free-solid-svg-icons";
 import { useLoading } from "../../../contexts/LoadingContext";
 import { useEffect, useMemo, useState } from "react";
-import { listarPosicaoEstoque, listarDocumentosEstoque, moeda } from "../../../services/estoqueService";
+import {
+  listarPosicaoEstoque,
+  listarDocumentosEstoque,
+  moeda,
+} from "../../../services/estoqueService";
 import EstoqueMovimentoForm from "./EstoqueMovimentoForm";
 import EstoqueHistorico from "./EstoqueHistorico";
 
 const EstoquePage = () => {
   const { withLoading } = useLoading();
-  const [aba,setAba]=useState("posicao");
-  const [revisao,setRevisao]=useState(0);
-  const [estado,setEstado]=useState({posicao:null,documentos:[],carregando:true,erro:""});
-  const [mensagem,setMensagem]=useState("");
-  const [busca,setBusca]=useState("");
-  const [baixo,setBaixo]=useState(false);
+  const navigate = useNavigate();
+  const [aba, setAba] = useState("posicao");
+  const [revisao, setRevisao] = useState(0);
+  const [estado, setEstado] = useState({
+    posicao: null,
+    documentos: [],
+    carregando: true,
+    erro: "",
+  });
+  const [mensagem, setMensagem] = useState("");
+  const [busca, setBusca] = useState("");
+  const [baixo, setBaixo] = useState(false);
+  const [situacao, setSituacao] = useState("todos");
 
-  useEffect(()=>{
-    let ativo=true;
-    setEstado((a)=>({...a,carregando:true,erro:""}));
-    withLoading(() => Promise.all([listarPosicaoEstoque(),listarDocumentosEstoque()]),"Consultando estoque...").then(([posicao,documentos])=>{
-      if(ativo)setEstado({posicao,documentos,carregando:false,erro:""});
-    }).catch((error)=>{
-      if(ativo)setEstado((a)=>({...a,carregando:false,erro:error.message||"Falha ao consultar estoque."}));
-    });
-    return ()=>{ativo=false;};
-  },[revisao,withLoading]);
+  useEffect(() => {
+    let ativo = true;
+    setEstado((a) => ({ ...a, carregando: true, erro: "" }));
+    withLoading(
+      () => Promise.all([listarPosicaoEstoque(), listarDocumentosEstoque()]),
+      "Consultando estoque...",
+    )
+      .then(([posicao, documentos]) => {
+        if (ativo)
+          setEstado({ posicao, documentos, carregando: false, erro: "" });
+      })
+      .catch((error) => {
+        if (ativo)
+          setEstado((a) => ({
+            ...a,
+            carregando: false,
+            erro: error.message || "Falha ao consultar estoque.",
+          }));
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [revisao, withLoading]);
 
-  const produtos=estado.posicao?.produtos||[];
-  const lista=useMemo(()=>{
-    const termo=busca.trim().toLowerCase();
-    return produtos.filter((p)=>(!baixo||Number(p.disponivel)<=3) &&
-      (!termo||`${p.sku||""} ${p.nome}`.toLowerCase().includes(termo)));
-  },[produtos,busca,baixo]);
-  const soma=(campo)=>produtos.reduce((a,p)=>a+Number(p[campo]||0),0);
-  const semCusto=soma("sem_custo")+soma("reservado_sem_custo");
-  const totalCusto=soma("valor_conhecido")+soma("valor_reservado");
-  const onSalvo=(id)=>{
+  const produtos = estado.posicao?.produtos || [];
+  const lista = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    return produtos.filter(
+      (p) =>
+        (!baixo || Number(p.disponivel) <= 3) &&
+        (situacao === "todos" ||
+          (situacao === "ativos" ? p.ativo === true : p.ativo === false)) &&
+        (!termo || `${p.sku || ""} ${p.nome}`.toLowerCase().includes(termo)),
+    );
+  }, [produtos, busca, baixo, situacao]);
+  const soma = (campo) =>
+    produtos.reduce((a, p) => a + Number(p[campo] || 0), 0);
+  const semCusto = soma("sem_custo") + soma("reservado_sem_custo");
+  const totalCusto = soma("valor_conhecido") + soma("valor_reservado");
+  const onSalvo = (id) => {
     setMensagem(`Documento #${id} registrado com sucesso.`);
-    setAba("historico");setRevisao((a)=>a+1);
+    setAba("historico");
+    setRevisao((a) => a + 1);
   };
-  const navegacao=[["posicao","Posição de estoque"],["entrada_nf","Entrada NF"],["saida_manual","Saída"],["historico","Histórico"]];
-  const mudarAba=(destino)=>{setAba(destino);setMensagem("");};
-  const formulario=aba==="entrada_nf"||aba==="saida_manual";
+  const navegacao = [
+    ["posicao", "Posição de estoque"],
+    ["entrada_nf", "Entrada NF"],
+    ["saida_manual", "Saída"],
+    ["historico", "Histórico"],
+  ];
+  const mudarAba = (destino) => {
+    setAba(destino);
+    setMensagem("");
+  };
+  const formulario = aba === "entrada_nf" || aba === "saida_manual";
 
   return (
     <main className="min-h-dvh bg-slate-50 px-3 py-5 sm:px-5">
       <section className="max-w-7xl mx-auto space-y-4">
         <div className="flex flex-wrap justify-between items-center gap-3">
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">Gestão de estoque</h1>
-          {!formulario && <button type="button" disabled={estado.carregando} onClick={()=>setRevisao((v)=>v+1)}
-            className="rounded-lg border border-slate-300 px-4 py-2 disabled:opacity-50">Atualizar</button>}
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
+            Gestão de estoque
+          </h1>
+          {!formulario && (
+            <button
+              type="button"
+              disabled={estado.carregando}
+              onClick={() => setRevisao((v) => v + 1)}
+              className="rounded-lg border border-slate-300 px-4 py-2 disabled:opacity-50"
+            >
+              Atualizar
+            </button>
+          )}
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
           {[
-            ["SKUs",produtos.length],["Disponíveis",soma("disponivel")],["Reservados",soma("reservado")],
-            [semCusto?"Custo conhecido (parcial)":"Custo disponível + reservado",moeda(totalCusto)],
-          ].map(([nome,valor])=>(
-            <div key={nome} className="rounded-xl border border-slate-200 bg-white p-3">
+            ["SKUs", produtos.length],
+            ["Disponíveis", soma("disponivel")],
+            ["Reservados", soma("reservado")],
+            [
+              semCusto
+                ? "Custo conhecido (parcial)"
+                : "Custo disponível + reservado",
+              moeda(totalCusto),
+            ],
+          ].map(([nome, valor]) => (
+            <div
+              key={nome}
+              className="rounded-xl border border-slate-200 bg-white p-3"
+            >
               <p className="text-sm text-slate-500">{nome}</p>
-              <p className="text-lg sm:text-xl font-bold text-slate-900">{estado.carregando||estado.erro?"—":valor}</p>
+              <p className="text-lg sm:text-xl font-bold text-slate-900">
+                {estado.carregando || estado.erro ? "—" : valor}
+              </p>
             </div>
           ))}
         </div>
-        {semCusto>0 && <p className="rounded-lg border border-amber-500/40 p-3 text-sm text-amber-700">
-          Há {semCusto} unidades antigas sem custo informado. Não use esses saldos para testar baixas com custo. Cadastre um SKU de teste novo ou utilize um SKU zerado.
-        </p>}
-        <nav className="grid grid-cols-2 sm:grid-cols-4 gap-2" aria-label="Gestão de estoque">
-          {navegacao.map(([id,titulo])=>(
-            <button key={id} type="button" aria-pressed={aba===id} disabled={formulario&&aba!==id}
-              onClick={()=>mudarAba(id)} className={`rounded-lg px-3 py-3 text-sm font-semibold disabled:opacity-50 ${aba===id?"bg-slate-950 text-white":"border border-slate-300 bg-white text-slate-900"}`}>
+        {semCusto > 0 && (
+          <p className="rounded-lg border border-amber-500/40 p-3 text-sm text-amber-700">
+            Há {semCusto} unidades antigas sem custo informado. Não use esses
+            saldos para testar baixas com custo. Cadastre um SKU de teste novo
+            ou utilize um SKU zerado.
+          </p>
+        )}
+        <nav
+          className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+          aria-label="Gestão de estoque"
+        >
+          {navegacao.map(([id, titulo]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={aba === id}
+              disabled={formulario && aba !== id}
+              onClick={() => mudarAba(id)}
+              className={`rounded-lg px-3 py-3 text-sm font-semibold disabled:opacity-50 ${aba === id ? "bg-slate-950 text-white" : "border border-slate-300 bg-white text-slate-900"}`}
+            >
               {titulo}
             </button>
           ))}
         </nav>
-        {mensagem && <p role="status" className="font-semibold text-green-700">{mensagem}</p>}
-        {estado.erro ? <p role="alert" className="text-red-600">{estado.erro}</p> : estado.carregando ? <p role="status">Carregando estoque...</p> : (
+        {mensagem && (
+          <p role="status" className="font-semibold text-green-700">
+            {mensagem}
+          </p>
+        )}
+        {estado.erro ? (
+          <p role="alert" className="text-red-600">
+            {estado.erro}
+          </p>
+        ) : estado.carregando ? (
+          <p role="status">Carregando estoque...</p>
+        ) : (
           <>
-            {aba==="posicao" && (
+            {aba === "posicao" && (
               <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
                 <div className="flex flex-wrap items-center gap-3">
-                  <input value={busca} onChange={(e)=>setBusca(e.target.value)} placeholder="Pesquisar SKU ou material"
-                    aria-label="Pesquisar material" className="flex-1 rounded-lg border border-slate-300 bg-white p-2"/>
-                  <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={baixo} onChange={(e)=>setBaixo(e.target.checked)}/>Estoque baixo (até 3)</label>
+                  <input
+                    value={busca}
+                    onChange={(e) => setBusca(e.target.value)}
+                    placeholder="Pesquisar SKU ou material"
+                    aria-label="Pesquisar material"
+                    className="flex-1 rounded-lg border border-slate-300 bg-white p-2"
+                  />
+                  <label className="flex gap-2 items-center text-sm">
+                    <input
+                      type="checkbox"
+                      checked={baixo}
+                      onChange={(e) => setBaixo(e.target.checked)}
+                    />
+                    Estoque baixo (até 3)
+                  </label>
+                  <label className="flex items-center gap-2 text-sm">
+                    Situação{" "}
+                    <select
+                      value={situacao}
+                      onChange={(e) => setSituacao(e.target.value)}
+                      className="rounded-lg border border-slate-300 bg-white p-2"
+                    >
+                      <option value="todos">Todos</option>
+                      <option value="ativos">Ativos</option>
+                      <option value="inativos">Inativos</option>
+                    </select>
+                  </label>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
-                    <thead><tr>{["SKU / Material","Disponível","Reservado","Custo médio","Custo disponível","Preço de venda"].map((n)=><th key={n} className="p-2 whitespace-nowrap">{n}</th>)}</tr></thead>
+                    <thead>
+                      <tr>
+                        {[
+                          "SKU / Material",
+                          "Disponível",
+                          "Reservado",
+                          "Custo médio",
+                          "Custo disponível",
+                          "Preço de venda",
+                          "Situação",
+                          "Ações",
+                        ].map((n) => (
+                          <th key={n} className="p-2 whitespace-nowrap">
+                            {n}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {lista.map((p)=><tr key={p.id}>
-                        <td className="p-2"><strong>{p.sku||`#${p.id}`}</strong><p className="text-xs text-slate-500">{p.nome}{!p.ativo?" · Inativo":""}</p></td>
-                        <td className={`p-2 font-medium ${Number(p.disponivel)<=3?"text-amber-700":""}`}>{p.disponivel}</td>
-                        <td className="p-2">{p.reservado}</td>
-                        <td className="p-2 whitespace-nowrap">{p.custo_medio==null?(Number(p.sem_custo)>0?"Pendente":"—"):moeda(p.custo_medio)}</td>
-                        <td className="p-2 whitespace-nowrap">{moeda(p.valor_conhecido)}{Number(p.sem_custo)>0?" (parcial)":""}</td>
-                        <td className="p-2 whitespace-nowrap">{moeda(p.preco_venda)}</td>
-                      </tr>)}
+                      {lista.map((p) => (
+                        <tr key={p.id}>
+                          <td className="p-2">
+                            <strong>{p.sku || `#${p.id}`}</strong>
+                            <p className="text-xs text-slate-500">{p.nome}</p>
+                          </td>
+                          <td
+                            className={`p-2 font-medium ${Number(p.disponivel) <= 3 ? "text-amber-700" : ""}`}
+                          >
+                            {p.disponivel}
+                          </td>
+                          <td className="p-2">{p.reservado}</td>
+                          <td className="p-2 whitespace-nowrap">
+                            {p.custo_medio == null
+                              ? Number(p.sem_custo) > 0
+                                ? "Pendente"
+                                : "—"
+                              : moeda(p.custo_medio)}
+                          </td>
+                          <td className="p-2 whitespace-nowrap">
+                            {moeda(p.valor_conhecido)}
+                            {Number(p.sem_custo) > 0 ? " (parcial)" : ""}
+                          </td>
+                          <td className="p-2 whitespace-nowrap">
+                            {moeda(p.preco_venda)}
+                          </td>
+                          <td className="p-2">
+                            <span
+                              className={`rounded-full px-2 py-1 text-xs font-semibold ${p.ativo ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}
+                            >
+                              {p.ativo ? "Ativo" : "Inativo"}
+                            </span>
+                          </td>
+                          <td className="p-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                navigate(`/admin/produtos/${p.id}/editar`)
+                              }
+                              title={`Editar ${p.sku || p.id}`}
+                              aria-label={`Editar ${p.sku || p.id}`}
+                              className="rounded-lg p-2 text-amber-600 hover:bg-amber-100"
+                            >
+                              <FontAwesomeIcon icon={faPen} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
-                {!lista.length&&<p className="text-sm text-slate-500">Nenhum material encontrado.</p>}
+                {!lista.length && (
+                  <p className="text-sm text-slate-500">
+                    Nenhum material encontrado.
+                  </p>
+                )}
               </section>
             )}
-            {formulario && <EstoqueMovimentoForm key={aba} tipo={aba} posicao={estado.posicao} onSalvo={onSalvo} onCancelar={()=>mudarAba("posicao")}/>}
-            {aba==="historico"&&<EstoqueHistorico documentos={estado.documentos}/>}
+            {formulario && (
+              <EstoqueMovimentoForm
+                key={aba}
+                tipo={aba}
+                posicao={estado.posicao}
+                onSalvo={onSalvo}
+                onCancelar={() => mudarAba("posicao")}
+              />
+            )}
+            {aba === "historico" && (
+              <EstoqueHistorico documentos={estado.documentos} />
+            )}
           </>
         )}
       </section>
@@ -7755,7 +9585,6 @@ export const rotuloMaterial = (p) => p ? `${p.sku || `#${p.id}`} · ${p.nome}` :
 ARQUIVO: src\pages\CheckoutPage\Checkout.jsx
 ======================================================================
 
-
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -7771,6 +9600,7 @@ import { useAuthContext } from "../../contexts/AuthContext";
 
 import { buscarProdutosCarrinho } from "../../services/produtosService";
 import { criarPedido } from "../../services/pedidosService";
+import { calcularValoresProduto, calcularTotaisVenda } from "../../utils/precosVenda";
 
 import {
   consultarFretePorCep,
@@ -7996,20 +9826,25 @@ const Checkout = () => {
   // ========================================
 
   const produtos = produtosBanco
-    .map((produto) => ({
-      ...produto,
-      quantidade: Number(cartItems[produto.id] || 0),
-    }))
+    .map((produto) => {
+      const quantidade = Number(cartItems[produto.id] || 0);
+      return {
+        ...produto,
+        quantidade,
+        valoresVenda: calcularValoresProduto(produto, pagamento, quantidade),
+      };
+    })
     .filter((produto) => produto.quantidade > 0);
 
   // ========================================
   // CALCULAR VALORES
   // ========================================
 
-  const subtotal = produtos.reduce(
-    (total, produto) => total + Number(produto.price) * produto.quantidade,
-    0,
-  );
+  const totaisVenda = calcularTotaisVenda(produtos);
+  const precosValidos = totaisVenda !== null;
+  const subtotal = totaisVenda?.subtotal ?? 0;
+  const subtotalOriginal = totaisVenda?.subtotalOriginal ?? 0;
+  const descontoPix = totaisVenda?.descontoPix ?? 0;
 
   const quantidadeTotal = produtos.reduce(
     (total, produto) => total + produto.quantidade,
@@ -8156,6 +9991,7 @@ const Checkout = () => {
     !enviandoPedido &&
     !erroProdutos &&
     produtosCompletos &&
+    precosValidos &&
     produtos.length > 0 &&
     enderecoValido &&
     estoqueValido;
@@ -8612,6 +10448,9 @@ const Checkout = () => {
             <CheckoutSummary
               modo="valores"
               subtotal={subtotal}
+              subtotalOriginal={subtotalOriginal}
+              descontoPix={descontoPix}
+              precosValidos={precosValidos}
               frete={frete}
               resultadoFrete={resultadoFrete}
               onTentarFrete={tentarFreteNovamente}
@@ -8653,6 +10492,7 @@ const Checkout = () => {
         modo="rodape"
         total={total}
         subtotal={subtotal}
+        precosValidos={precosValidos}
         resultadoFrete={resultadoFrete}
         podeSolicitarCotacao={podeSolicitarCotacao}
         onSolicitarCotacao={solicitarCotacao}
@@ -9051,9 +10891,23 @@ const CheckoutProducts = ({
 
               <p className="text-xs text-slate-500">{product.brand}</p>
 
-              <p className="font-semibold text-green-700 text-sm my-1">
-                {formatarPreco(Number(product.price) * product.quantidade)}
-              </p>
+              {product.valoresVenda ? (
+                <div className="my-1">
+                  {product.valoresVenda.descontoPix > 0 && (
+                    <p className="text-xs text-slate-500 line-through">
+                      {formatarPreco(product.valoresVenda.subtotalOriginal)}
+                    </p>
+                  )}
+                  <p className="font-semibold text-green-700 text-sm">
+                    {formatarPreco(product.valoresVenda.subtotal)}
+                    {product.valoresVenda.descontoPix > 0 && (
+                      <span className="ml-2 text-xs font-medium">no Pix</span>
+                    )}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-red-600 my-1">Preço indisponível.</p>
+              )}
 
               {/* QUANTIDADE */}
 
@@ -9131,6 +10985,9 @@ const formatarPreco = (valor) =>
 const CheckoutSummary = ({
   modo = "valores",
   subtotal = 0,
+  subtotalOriginal = 0,
+  descontoPix = 0,
+  precosValidos = true,
   frete = null,
   total = null,
   resultadoFrete = {
@@ -9175,10 +11032,22 @@ const CheckoutSummary = ({
   if (modo === "valores") {
     return (
       <div className="border-t border-slate-200 p-4 space-y-2 text-sm shrink-0">
+        {descontoPix > 0 && (
+          <>
+            <div className="flex justify-between gap-2">
+              <span className="text-slate-600">Produtos (preço normal)</span>
+              <span className="font-medium">{formatarPreco(subtotalOriginal)}</span>
+            </div>
+            <div className="flex justify-between gap-2 text-green-700">
+              <span>Desconto no Pix</span>
+              <span className="font-medium">− {formatarPreco(descontoPix)}</span>
+            </div>
+          </>
+        )}
         <div className="flex justify-between">
           <span className="text-slate-600">Subtotal</span>
           <span className="font-medium text-slate-900">
-            {formatarPreco(subtotal)}
+            {precosValidos ? formatarPreco(subtotal) : "—"}
           </span>
         </div>
         <div className="flex justify-between gap-2">
@@ -9214,7 +11083,7 @@ const CheckoutSummary = ({
               {totalConfirmado ? "Total do pedido" : "Subtotal dos produtos"}
             </p>
             <p className="text-xl md:text-2xl font-bold text-green-700">
-              {formatarPreco(totalConfirmado ? total : subtotal)}
+              {precosValidos ? formatarPreco(totalConfirmado ? total : subtotal) : "—"}
             </p>
             {cotacao && (
               <p className="text-xs text-amber-700">
@@ -9229,6 +11098,11 @@ const CheckoutSummary = ({
             {!produtosCompletos && (
               <p className="text-xs text-red-600 mt-1">
                 Revise os produtos do carrinho.
+              </p>
+            )}
+            {!precosValidos && (
+              <p className="text-xs text-red-600 mt-1">
+                Confira os preços dos produtos antes de finalizar.
               </p>
             )}
             {!estoqueValido && (
@@ -10029,12 +11903,14 @@ import {
   faTruckFast,
   faCalendarXmark,
   faGear,
+  faLayerGroup,
 } from "@fortawesome/free-solid-svg-icons";
 
 // COMPONENTES ADMINISTRATIVOS
 import UsuariosAdmin from "./UsuariosAdmin";
 import CidadesEntrega from "./CidadesEntrega";
 import RegrasEntrega from "./RegrasEntrega";
+import CategoriasProdutos from "../CadastroEstoque/Categorias/CategoriasProdutos";
 
 // CONFIGURAÇÃO DAS ABAS
 const abas = [
@@ -10049,6 +11925,12 @@ const abas = [
     titulo: "Cidades de entrega",
     tituloCurto: "Cidades",
     icone: faTruckFast,
+  },
+  {
+    id: "categorias",
+    titulo: "Categorias de produtos",
+    tituloCurto: "Categorias",
+    icone: faLayerGroup,
   },
   {
     id: "bloqueios",
@@ -10070,6 +11952,9 @@ const ConfiguracoesPage = () => {
 
       case "cidades":
         return <CidadesEntrega />;
+
+      case "categorias":
+        return <CategoriasProdutos />;
 
       case "bloqueios":
         return <RegrasEntrega />;
@@ -10111,7 +11996,7 @@ const ConfiguracoesPage = () => {
           aria-label="Configurações administrativas"
           className="bg-white border border-slate-200 rounded-xl p-2 shadow-sm"
         >
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-4 gap-2">
             {abas.map((aba) => {
               const selecionada = abaAtiva === aba.id;
 
@@ -11421,7 +13306,8 @@ const ProductDetailInfo = ({ product }) => {
     [hideLoading],
   );
 
-  const precoFormatado = product.price.toLocaleString("pt-BR", {
+  const { price, preco_pix } = product;
+  const precoFormatado = Number(price).toLocaleString("pt-BR", {
     style: "currency",
     currency: "BRL",
   });
@@ -11494,6 +13380,18 @@ const ProductDetailInfo = ({ product }) => {
     await addtocart(product.id);
   };
 
+  const pix = preco_pix == null ? null : Number(preco_pix);
+  const temDesconto =
+    pix !== null && Number.isFinite(pix) && pix > 0 && pix < Number(price);
+  const precoPixFormatado = temDesconto
+    ? pix.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+    : null;
+  const percentual = temDesconto
+    ? (((Number(price) - pix) / Number(price)) * 100).toLocaleString("pt-BR", {
+        maximumFractionDigits: 2,
+      })
+    : null;
+
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-8 bg-stone-100 rounded-xl shadow-md p-6">
       {/* COLUNA ESQUERDA: IMAGENS E VARIAÇÕES */}
@@ -11516,7 +13414,30 @@ const ProductDetailInfo = ({ product }) => {
 
         <p className="text-sm text-slate-500">Código: {product.sku}</p>
 
-        <p className="text-3xl font-bold hmo-price">{precoFormatado}</p>
+        {temDesconto ? (
+          <div
+            className="space-y-1"
+            aria-label={`Preço normal ${precoFormatado}; no Pix ${precoPixFormatado}; ${percentual}% de desconto`}
+          >
+            <p className="text-sm text-slate-400 line-through">
+              {precoFormatado}
+            </p>
+            <div className="flex flex-wrap items-baseline gap-3">
+              <strong className="text-3xl font-bold hmo-price">
+                {precoPixFormatado}
+              </strong>
+              <span className="text-xs font-semibold text-green-600">
+                {percentual}% OFF
+              </span>
+            </div>
+            <p className="text-sm font-semibold text-green-600">no Pix</p>
+            <p className="text-xs text-slate-400">
+              Preço normal para outras formas de pagamento: {precoFormatado}
+            </p>
+          </div>
+        ) : (
+          <p className="text-3xl font-bold hmo-price">{precoFormatado}</p>
+        )}
 
         <p className="text-green-600">{product.stock} unidades em estoque</p>
 
@@ -11814,83 +13735,62 @@ export default ProductImageCarousel;
 ARQUIVO: src\pages\DetalheItensPage\ProductSpecifications.jsx
 ======================================================================
 
-
+import { useEffect, useState } from "react";
+import { supabase } from "../../lib/supabase";
 const ProductSpecifications = ({ product }) => {
-  const categoria = product.familia?.category || product.category;
-
+  const [nomes, setNomes] = useState({});
+  const valores = product.atributos_valores || {};
+  const slugs = Object.keys(valores);
+  const chave = slugs.join("|");
+  useEffect(() => {
+    let ativo = true;
+    if (!slugs.length) {
+      setNomes({});
+      return;
+    }
+    supabase
+      .from("atributos_produtos")
+      .select("slug,nome")
+      .in("slug", slugs)
+      .then(({ data, error }) => {
+        if (error) throw error;
+        if (ativo)
+          setNomes(
+            Object.fromEntries((data || []).map((a) => [a.slug, a.nome])),
+          );
+      })
+      .catch((e) => console.error("Erro ao consultar nomes dos atributos:", e));
+    return () => {
+      ativo = false;
+    };
+  }, [chave]);
   const especificacoes = [
-    {
-      nome: "Gênero",
-      valor: product.gender,
-    },
-    {
-      nome: "Cor",
-      valor: product.color,
-    },
-
-    // Relógios
-    ...(categoria === "Relógios"
-      ? [
-          {
-            nome: "Material da caixa",
-            valor: product.caseMaterial,
-          },
-          {
-            nome: "Material da pulseira",
-            valor: product.strapMaterial,
-          },
-        ]
-      : []),
-
-    // Acessórios
-    ...(categoria === "Acessórios"
-      ? [
-          {
-            nome: "Material",
-            valor: product.material,
-          },
-          {
-            nome: "Banho",
-            valor: product.banho,
-          },
-          {
-            nome: "Tamanho / comprimento",
-            valor: product.tamanho,
-          },
-        ]
-      : []),
-
-    {
-      nome: "Tipo",
-      valor: product.type,
-    },
-    {
-      nome: "Marca",
-      valor: product.brand,
-    },
-  ];
-
+    { nome: "Gênero", valor: product.gender },
+    ...Object.entries(valores).map(([slug, valor]) => ({
+      nome:
+        nomes[slug] ||
+        slug.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase()),
+      valor,
+    })),
+    { nome: "Tipo", valor: product.familia?.tipo || product.type },
+    { nome: "Marca", valor: product.brand },
+  ].filter((item) => item.valor != null && String(item.valor).trim());
   return (
-    <div className="mt-6 bg-stone-100 rounded-xl shadow-md p-6">
+    <section className="mt-6 bg-stone-100 rounded-xl shadow-md p-6">
       <h2 className="text-xl font-bold mb-4">Especificações do produto</h2>
-
       <div className="divide-y divide-slate-300">
-        {especificacoes
-          .filter((item) => item.valor)
-          .map((item) => (
-            <div key={item.nome} className="flex justify-between gap-4 py-3">
-              <span className="text-slate-700">{item.nome}</span>
-
-              <span className="text-slate-900 text-right font-medium">
-                {item.valor}
-              </span>
-            </div>
-          ))}
+        {especificacoes.map((item) => (
+          <div key={item.nome} className="flex justify-between gap-4 py-3">
+            <span className="text-slate-700">{item.nome}</span>
+            <span className="text-slate-900 text-right font-medium">
+              {item.valor}
+            </span>
+          </div>
+        ))}
       </div>
-    </div>
+    </section>
   );
 };
-
 export default ProductSpecifications;
 
 
@@ -11900,166 +13800,132 @@ ARQUIVO: src\pages\DetalheItensPage\ProductVariantSelector.jsx
 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-
 import { buscarVariacoesFamilia } from "../../services/produtosService";
 
 const ProductVariantSelector = ({ product }) => {
   const navigate = useNavigate();
-
   const [variacoes, setVariacoes] = useState([]);
+  const [nomes, setNomes] = useState({});
   const [carregando, setCarregando] = useState(false);
-  const [erro, setErro] = useState(null);
-
+  const [erro, setErro] = useState("");
   const familia = product.familia;
+  const slugs = Object.entries(familia?.atributos_configurados || {})
+    .filter(([, habilitado]) => habilitado === true)
+    .map(([slug]) => slug);
+  const chave = slugs.join("|");
 
-  // Carrega os SKUs da mesma família
   useEffect(() => {
-    if (!product.familia_id || !familia) {
-      setVariacoes([]);
-      return;
-    }
-
     let ativo = true;
-
-    const carregarVariacoes = async () => {
-      setCarregando(true);
-      setErro(null);
-      setVariacoes([]);
-
-      try {
-        const dados = await buscarVariacoesFamilia(product.familia_id);
-
-        if (ativo) {
-          setVariacoes(dados);
-        }
-      } catch (error) {
-        console.error("Erro ao buscar variações:", error);
-
-        if (ativo) {
-          setErro("Não foi possível carregar as variações.");
-        }
-      } finally {
-        if (ativo) {
-          setCarregando(false);
-        }
-      }
-    };
-
-    carregarVariacoes();
-
+    setVariacoes([]);
+    setErro("");
+    if (!product.familia_id || !familia) return;
+    setCarregando(true);
+    Promise.all([
+      buscarVariacoesFamilia(product.familia_id),
+      import("../../lib/supabase").then(async ({ supabase }) => {
+        if (!slugs.length) return [];
+        const { data, error } = await supabase
+          .from("atributos_produtos")
+          .select("slug,nome")
+          .in("slug", slugs);
+        if (error) throw error;
+        return data || [];
+      }),
+    ])
+      .then(([itens, catalogo]) => {
+        if (!ativo) return;
+        setVariacoes(itens);
+        setNomes(Object.fromEntries(catalogo.map((a) => [a.slug, a.nome])));
+      })
+      .catch((e) => {
+        if (ativo) setErro(e.message || "Não foi possível carregar as opções.");
+      })
+      .finally(() => {
+        if (ativo) setCarregando(false);
+      });
     return () => {
       ativo = false;
     };
-  }, [product.familia_id, familia?.id]);
+  }, [product.familia_id, familia?.id, chave]);
 
-  if (!familia) return null;
-
-  // Campos definidos pela família
-  const atributos = [
-    {
-      campo: "color",
-      titulo: "Cor",
-      habilitado: familia.varia_cor,
-    },
-    {
-      campo: "tamanho",
-      titulo: "Tamanho",
-      habilitado: familia.varia_tamanho,
-    },
-    {
-      campo: "caseMaterial",
-      titulo: "Material da caixa",
-      habilitado: familia.varia_material_caixa,
-    },
-    {
-      campo: "strapMaterial",
-      titulo: "Material da pulseira",
-      habilitado: familia.varia_material_pulseira,
-    },
-  ].filter((atributo) => atributo.habilitado);
-
-  if (atributos.length === 0) return null;
-
-  // Seleciona uma combinação existente
-  const selecionarVariacao = (campo, valor) => {
-    const atributosRestantes = atributos.filter(
-      (atributo) => atributo.campo !== campo,
+  if (!familia || !slugs.length) return null;
+  const valoresProduto = product.atributos_valores || {};
+  const selecionar = (slug, valor) => {
+    const candidatos = variacoes.filter(
+      (item) => item.atributos_valores?.[slug] === valor,
     );
-
-    // Prioriza manter as outras características selecionadas
-    const encontrada = variacoes.find(
-      (item) =>
-        item[campo] === valor &&
-        atributosRestantes.every(
-          (atributo) => item[atributo.campo] === product[atributo.campo],
-        ),
-    );
-
-    // Se não existir a combinação, seleciona outra disponível
-    const alternativa = variacoes.find((item) => item[campo] === valor);
-
-    const destino = encontrada || alternativa;
-
-    if (!destino || destino.id === product.id) return;
-
-    navigate(`/ProdutoSelect/${destino.id}`);
+    const pontuacao = (item) =>
+      slugs.filter(
+        (outro) =>
+          outro !== slug &&
+          item.atributos_valores?.[outro] === valoresProduto[outro],
+      ).length;
+    const destino = [...candidatos].sort(
+      (a, b) =>
+        pontuacao(b) - pontuacao(a) ||
+        Number(b.stock > 0) - Number(a.stock > 0),
+    )[0];
+    if (destino && destino.id !== product.id)
+      navigate(`/ProdutoSelect/${destino.id}`);
   };
+  // Exibir somente atributos com duas ou mais opções distintas.
+  // Os atributos fixos continuam disponíveis nas especificações do produto.
+  const opcoesVisiveis = slugs
+    .map((slug) => ({
+      slug,
+      valores: [
+        ...new Set(
+          variacoes
+            .map((item) => item.atributos_valores?.[slug])
+            .filter(Boolean),
+        ),
+      ],
+    }))
+    .filter(({ valores }) => valores.length > 1);
+
+  if (!carregando && !erro && opcoesVisiveis.length === 0) return null;
 
   return (
-    <div className="w-full bg-white border border-slate-200 rounded-lg p-3 space-y-3">
+    <section className="w-full bg-white border border-slate-200 rounded-lg p-3 space-y-3">
       <h2 className="text-sm font-semibold text-slate-900">
         Opções disponíveis
       </h2>
-
       {carregando && (
-        <p className="text-sm text-slate-500">Carregando opções...</p>
+        <p role="status" className="text-sm">
+          Carregando opções...
+        </p>
       )}
-
       {erro && (
         <p role="alert" className="text-sm text-red-600">
           {erro}
         </p>
       )}
-
       {!carregando &&
         !erro &&
-        variacoes.length > 0 &&
-        atributos.map((atributo) => {
-          // Valores únicos da característica
-          const valores = [
-            ...new Set(
-              variacoes.map((item) => item[atributo.campo]).filter(Boolean),
-            ),
-          ];
-
-          if (valores.length === 0) return null;
-
+        opcoesVisiveis.map(({ slug, valores }) => {
+          const atual = valoresProduto[slug];
           return (
-            <div key={atributo.campo}>
+            <div key={slug}>
               <p className="text-sm font-medium text-slate-700 mb-2">
-                {atributo.titulo}:
+                {nomes[slug] || slug}:
                 <span className="ml-2 text-slate-900">
-                  {product[atributo.campo] || "Não informado"}
+                  {atual || "Não informado"}
                 </span>
               </p>
-
               <div className="flex flex-wrap gap-2">
                 {valores.map((valor) => {
-                  const selecionado = product[atributo.campo] === valor;
-
+                  const selecionado = atual === valor;
                   const disponivel = variacoes.some(
-                    (item) => item[atributo.campo] === valor && item.stock > 0,
+                    (p) => p.atributos_valores?.[slug] === valor && p.stock > 0,
                   );
-
                   return (
                     <button
                       key={valor}
                       type="button"
-                      onClick={() => selecionarVariacao(atributo.campo, valor)}
                       aria-pressed={selecionado}
+                      onClick={() => selecionar(slug, valor)}
                       className={`px-4 py-2 rounded-lg border-2
-                        text-sm font-medium cursor-pointer
-                        transition duration-200
+                        text-sm font-medium cursor-pointer transition duration-200
                         ${
                           selecionado
                             ? "border-blue-600 bg-blue-50 text-blue-700"
@@ -12067,7 +13933,6 @@ const ProductVariantSelector = ({ product }) => {
                         }`}
                     >
                       {valor}
-
                       {!disponivel && (
                         <span className="ml-2 text-xs text-red-500">
                           Esgotado
@@ -12080,10 +13945,9 @@ const ProductVariantSelector = ({ product }) => {
             </div>
           );
         })}
-    </div>
+    </section>
   );
 };
-
 export default ProductVariantSelector;
 
 
@@ -12821,6 +14685,7 @@ import { useAlert } from "../../contexts/AlertContext";
 import { buscarClientesBalcao, buscarEnderecoClienteBalcao, buscarProdutoAdmin, registrarVendaBalcao, urlImagemProduto } from "../../services/operacoesAdminService";
 import { FORMAS_PAGAMENTO, criarRequisicaoDespesa } from "../../services/financeiroService";
 import { moeda } from "../../services/estoqueService";
+import { calcularValoresProduto } from "../../utils/precosVenda";
 
 import { consultarFretePorCep, limparCep } from "../../services/freteService";
 
@@ -12888,10 +14753,15 @@ const VendaBalcaoPage=()=>{
     setCliente(null);setEndereco(enderecoInicial);setFrete(null);setVerificado(false);
   };
   const editarNome=e=>{const n=e.target.value;setNome(n);if(cliente && n.trim()!==cliente.nome.trim())desvincular();};
-  const qtd=Number(quantidade), preco=Number(produto?.price||0), total=preco*qtd;
+  const qtd=Number(quantidade);
+  const valorUnitario=calcularValoresProduto(produto,forma,1);
+  const valoresVenda=calcularValoresProduto(produto,forma,qtd);
+  const preco=valorUnitario?.precoUnitario ?? 0;
+  const total=valoresVenda?.subtotal ?? 0;
+  const precosValidos=valoresVenda!==null && preco>0;
   const tipoFrete=retirada?"gratis":frete?(frete.freteGratis?"gratis":"cotacao"):null;
   const enderecoValido=retirada || (Boolean(frete)&&limparCep(endereco.cep)===frete.cep&&["cep","rua","numero","bairro","cidade","estado","codigo_ibge"].every(k=>endereco[k].trim()));
-  const pronto=enderecoValido&&!consultando&&!carregandoEndereco&&(!verificado||referencia.trim())&&tipoFrete;
+  const pronto=precosValidos&&enderecoValido&&!consultando&&!carregandoEndereco&&(!verificado||referencia.trim())&&tipoFrete;
   const mensagemStatus=tipoFrete==="cotacao"?"Aguardando cotação. A reserva de 48h começará após a cotação.":verificado?(retirada?"Pagamento recebido e retirada concluída.":"Pagamento recebido. Seguirá para separação e entrega."):"Aguardando pagamento: reserva de 48h. Entregue o produto somente após confirmar o recebimento.";
   const disponivel=produto?.active===true && familia?.ativo===true && Number(produto?.stock)>0;
   const salvar=async e=>{
@@ -12920,7 +14790,7 @@ const VendaBalcaoPage=()=>{
       <h1 className="text-2xl font-bold">Registrar venda</h1>
       <div className="rounded-xl bg-white border border-slate-200 p-4 flex gap-4 items-center">
         {imagem&&<img src={imagem} alt={produto.name} className="w-24 aspect-square object-contain rounded-lg"/>}
-        <div><p className="text-sm text-slate-500">{produto.sku} · {familia?.nome}</p><h2 className="font-bold text-lg">{produto.name}</h2><p className="font-bold">{moeda(preco)}</p><p className="text-sm text-slate-500">{produto.stock} disponíveis</p></div>
+        <div><p className="text-sm text-slate-500">{produto.sku} · {familia?.nome}</p><h2 className="font-bold text-lg">{produto.name}</h2><p className="font-bold">{valorUnitario && preco>0 ? moeda(preco) : "Preço indisponível"}{valorUnitario?.descontoPix>0&&<span className="ml-2 text-xs font-medium text-green-700">no Pix</span>}</p>{valorUnitario?.descontoPix>0&&<p className="text-xs text-slate-500 line-through">{moeda(valorUnitario.precoOriginal)}</p>}<p className="text-sm text-slate-500">{produto.stock} disponíveis</p></div>
       </div>
       {!disponivel&&<p role="alert" className="text-red-600">Produto indisponível para venda.</p>}
       <form onSubmit={salvar} className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4">
@@ -12972,7 +14842,14 @@ const VendaBalcaoPage=()=>{
             {verificado&&<label className="block text-sm">Referência do recebimento *<input className={campo} value={referencia} required maxLength={150} onChange={e=>setReferencia(e.target.value)} placeholder="Comprovante ou número do recibo"/></label>}
             {verificado&&retirada&&<p className="text-sm">Confirme a venda apenas após entregar fisicamente a mercadoria.</p>}
             {tipoFrete==="cotacao"&&<p className="text-sm">Confirme o pagamento após definir o frete em Gestão de vendas.</p>}
-            <div className="flex justify-between border-t border-slate-200 pt-3 text-lg font-bold"><span>{tipoFrete==="gratis"?"Total":"Subtotal (sem frete)"}</span><span>{moeda(total)}</span></div>
+            {valoresVenda?.descontoPix>0&&(
+              <div className="space-y-1 border-t border-slate-200 pt-3 text-sm">
+                <div className="flex justify-between gap-2"><span>Produtos (preço normal)</span><span>{moeda(valoresVenda.subtotalOriginal)}</span></div>
+                <div className="flex justify-between gap-2 text-green-700"><span>Desconto no Pix</span><span>− {moeda(valoresVenda.descontoPix)}</span></div>
+              </div>
+            )}
+            {!precosValidos&&<p role="alert" className="text-sm text-red-600">Confira o preço e a quantidade.</p>}
+            <div className="flex justify-between border-t border-slate-200 pt-3 text-lg font-bold"><span>{tipoFrete==="gratis"?"Total":"Subtotal (sem frete)"}</span><span>{precosValidos?moeda(total):"—"}</span></div>
             {tipoFrete&&<p className="text-sm text-slate-500">{mensagemStatus}</p>}
           </section>
         </fieldset>
@@ -13119,7 +14996,6 @@ export default MainSection;
 ARQUIVO: src\pages\HomePage\ProductCard.jsx
 ======================================================================
 
-
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCartPlus, faCreditCard } from "@fortawesome/free-solid-svg-icons";
 
@@ -13136,6 +15012,7 @@ const ProductCard = ({
   feminine,
   gender,
   price,
+  preco_pix,
   stock,
   active,
   sku,
@@ -13158,6 +15035,18 @@ const ProductCard = ({
     style: "currency",
     currency: "BRL",
   });
+
+  const pix = preco_pix == null ? null : Number(preco_pix);
+  const temDesconto =
+    pix !== null && Number.isFinite(pix) && pix > 0 && pix < Number(price);
+  const precoPixFormatado = temDesconto
+    ? pix.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+    : null;
+  const percentual = temDesconto
+    ? (((Number(price) - pix) / Number(price)) * 100).toLocaleString("pt-BR", {
+        maximumFractionDigits: 2,
+      })
+    : null;
 
   const aguardandoCarrinho =
     loadingAuth ||
@@ -13226,7 +15115,27 @@ const ProductCard = ({
 
       <p>{gender || (feminine ? "Feminino" : "Masculino")}</p>
 
-      <p className="hmo-price font-bold text-lg">{precoFormatado}</p>
+      {temDesconto ? (
+        <div
+          className="w-full text-center space-y-1"
+          aria-label={`Preço normal ${precoFormatado}; no Pix ${precoPixFormatado}; ${percentual}% de desconto`}
+        >
+          <p className="text-xs text-slate-400 line-through">
+            {precoFormatado}
+          </p>
+          <div className="flex flex-wrap items-baseline justify-center gap-2">
+            <strong className="hmo-price text-xl sm:text-2xl">
+              {precoPixFormatado}
+            </strong>
+          </div>
+          <span className="text-xs font-semibold text-green-600">
+            {percentual}% OFF{" "}
+            <b className="text-xs font-semibold text-green-600">no Pix</b>
+          </span>
+        </div>
+      ) : (
+        <p className="hmo-price font-bold text-lg">{precoFormatado}</p>
+      )}
 
       {/* BOTÕES DE COMPRA */}
 
@@ -13244,7 +15153,10 @@ const ProductCard = ({
             Ver opções disponíveis
           </Link>
         ) : loadingAuth ? null : isAdmin ? (
-          <AdminProductActions product={{ id, name, sku, stock, active }} compact />
+          <AdminProductActions
+            product={{ id, name, sku, stock, active }}
+            compact
+          />
         ) : (
           // PRODUTO INDIVIDUAL
 
@@ -13290,10 +15202,11 @@ export default ProductCard;
 ARQUIVO: src\pages\HomePage\ProductFilters.jsx
 ======================================================================
 
-
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
+
 import ThemeToggle from "../../components/Cabeçalho/ThemeToggle";
+import { supabase } from "../../lib/supabase";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
@@ -13321,14 +15234,60 @@ const ProductFilters = () => {
   // ESTADOS
   // ==========================================
 
-  const [mostrarFiltros, setMostrarFiltros] = useState(false);
+  const [categorias, setCategorias] = useState([]);
+  const [carregandoCategorias, setCarregandoCategorias] = useState(true);
+  const [erroCategorias, setErroCategorias] = useState("");
 
+  const [mostrarFiltros, setMostrarFiltros] = useState(false);
   const [textoPesquisa, setTextoPesquisa] = useState(pesquisa);
 
   const pesquisaPendenteRef = useRef(false);
 
   // ==========================================
-  // ATUALIZAR FILTROS NA URL
+  // CONSULTAR CATEGORIAS DINÂMICAS
+  // ==========================================
+
+  useEffect(() => {
+    let ativo = true;
+
+    const carregar = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("categorias_produtos")
+          .select("id, nome, slug, ordem, destacar_filtro")
+          .eq("ativo", true)
+          .eq("mostrar_filtro", true)
+          .order("ordem", { ascending: true })
+          .order("nome", { ascending: true });
+
+        if (error) throw error;
+
+        if (ativo) {
+          setCategorias(data || []);
+          setErroCategorias("");
+        }
+      } catch (error) {
+        console.error("Erro ao consultar categorias:", error);
+
+        if (ativo) {
+          setErroCategorias("Não foi possível carregar as categorias.");
+        }
+      } finally {
+        if (ativo) {
+          setCarregandoCategorias(false);
+        }
+      }
+    };
+
+    carregar();
+
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  // ==========================================
+  // ATUALIZAR FILTROS DA URL
   // ==========================================
 
   const atualizarFiltro = (campo, valor) => {
@@ -13353,7 +15312,7 @@ const ProductFilters = () => {
   };
 
   // ==========================================
-  // SINCRONIZAR PESQUISA COM A URL
+  // SINCRONIZAR PESQUISA
   // ==========================================
 
   useEffect(() => {
@@ -13371,16 +15330,11 @@ const ProductFilters = () => {
 
     const timer = setTimeout(() => {
       pesquisaPendenteRef.current = false;
-
       atualizarFiltro("search", textoPesquisa.trim());
     }, 400);
 
     return () => clearTimeout(timer);
   }, [textoPesquisa]);
-
-  // ==========================================
-  // DIGITAÇÃO DA PESQUISA
-  // ==========================================
 
   const alterarPesquisa = (valor) => {
     pesquisaPendenteRef.current = true;
@@ -13393,94 +15347,127 @@ const ProductFilters = () => {
 
   const limparFiltros = () => {
     pesquisaPendenteRef.current = false;
-
     setTextoPesquisa("");
 
     setSearchParams({}, { replace: true });
   };
 
   // ==========================================
-  // CATEGORIAS
+  // SELECIONAR CATEGORIA
   // ==========================================
 
-  const categorias = [
-    {
-      valor: "Todos",
-      texto: "Todos",
-    },
-    {
-      valor: "Relógios",
-      texto: "Relógios",
-    },
-    {
-      valor: "Acessórios",
-      texto: "Acessórios",
-    },
+  const selecionarCategoria = (nome) => {
+    atualizarFiltro("category", nome);
+  };
+
+  // ==========================================
+  // ORGANIZAR CATEGORIAS
+  // ==========================================
+
+  const categoriasDestacadas = categorias.filter(
+    (item) => item.destacar_filtro === true,
+  );
+
+  const outrasCategorias = categorias.filter(
+    (item) => item.destacar_filtro !== true,
+  );
+
+  const categoriasPrincipais = [
+    { id: "todos", nome: "Todos" },
+    ...categoriasDestacadas,
   ];
 
+  const categoriaEmOutros = outrasCategorias.some(
+    (item) => item.nome === categoria,
+  );
+
   // ==========================================
-  // FILTROS AVANÇADOS ATIVOS
+  // IDENTIFICAR FILTROS ATIVOS
   // ==========================================
 
   const filtrosAvancadosAtivos =
-    genero !== "Todos" || ordenacao !== "recentes" || pesquisa.trim() !== "";
+    categoriaEmOutros ||
+    genero !== "Todos" ||
+    ordenacao !== "recentes" ||
+    pesquisa.trim() !== "";
 
   // ==========================================
-  // ESTILOS
+  // CLASSES
   // ==========================================
 
-  const inputClass =
-    "w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 transition";
+  const inputClass = `
+    w-full min-w-0
+    bg-white
+    border border-slate-300
+    rounded-lg
+    px-3 py-2.5
+    text-sm text-slate-800
+    outline-none
+    focus:ring-2 focus:ring-blue-500
+    transition
+  `;
 
   const labelClass = "block text-xs font-medium text-slate-600 mb-1";
+
+  const classeBotao = (selecionado) => `
+    flex items-center justify-center gap-1.5
+    min-w-0
+    rounded-lg
+    px-2 sm:px-5 py-2
+    text-[11px] sm:text-sm
+    font-semibold
+    cursor-pointer
+    transition duration-300
+    ${
+      selecionado
+        ? "bg-slate-950 text-white"
+        : "bg-white border border-slate-300 text-slate-700 hover:bg-slate-200"
+    }
+  `;
+
+  // ==========================================
+  // INTERFACE
+  // ==========================================
 
   return (
     <section
       className="
-              sticky top-[var(--altura-cabecalho,80px)] z-40
-              bg-stone-100
-              rounded-xl shadow-md
-              border border-slate-200
-              p-3 sm:p-4
-              mb-4
-            "
+        sticky
+        top-[var(--altura-cabecalho,80px)]
+        z-40
+        bg-stone-100
+        rounded-xl
+        shadow-md
+        border border-slate-200
+        p-3 sm:p-4
+        mb-4
+      "
     >
       {/* ====================================== */}
-      {/* CATEGORIAS */}
+      {/* BARRA PRINCIPAL */}
       {/* ====================================== */}
 
       <div
-        className={`flex flex-wrap items-center gap-2 ${mostrarFiltros ? "mb-3 sm:mb-5" : ""}`}
+        className={`
+          flex flex-wrap items-center gap-2
+          ${mostrarFiltros ? "mb-3 sm:mb-5" : ""}
+        `}
       >
-        {categorias.map((item) => {
-          const selecionado = categoria === item.valor;
+        {/* CATEGORIAS DESTACADAS */}
 
-          return (
-            <button
-              key={item.valor}
-              type="button"
-              onClick={() => atualizarFiltro("category", item.valor)}
-              aria-pressed={selecionado}
-              className={`
-                px-3 sm:px-5 py-2
-                rounded-lg text-xs sm:text-sm
-                font-semibold cursor-pointer
-                transition duration-300
-                ${
-                  selecionado
-                    ? "bg-slate-950 text-white"
-                    : "bg-white border border-slate-300 text-slate-700 hover:bg-slate-200"
-                }
-              `}
-            >
-              {item.texto}
-            </button>
-          );
-        })}
+        {categoriasPrincipais.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => selecionarCategoria(item.nome)}
+            aria-pressed={categoria === item.nome}
+            className={classeBotao(categoria === item.nome)}
+          >
+            {item.nome}
+          </button>
+        ))}
 
-        {/* ================================== */}
-        {/* BOTÃO FILTROS - MOBILE */}
-        {/* ================================== */}
+        {/* BOTÃO FILTROS */}
 
         <button
           type="button"
@@ -13488,10 +15475,13 @@ const ProductFilters = () => {
           aria-expanded={mostrarFiltros}
           aria-controls="filtros-avancados"
           className={`
-            flex items-center justify-center gap-2
-            rounded-lg px-3 py-2
-            text-xs font-semibold
-            cursor-pointer transition duration-300
+            flex items-center justify-center gap-1.5
+            rounded-lg
+            px-2 sm:px-4 py-2
+            text-[11px] sm:text-sm
+            font-semibold
+            cursor-pointer
+            transition duration-300
             ${
               mostrarFiltros || filtrosAvancadosAtivos
                 ? "bg-blue-600 text-white"
@@ -13500,21 +15490,42 @@ const ProductFilters = () => {
           `}
         >
           <FontAwesomeIcon icon={faSliders} />
-          Filtros
+
+          <span>Filtros</span>
+
           {filtrosAvancadosAtivos && (
             <span
               className="w-2 h-2 rounded-full bg-amber-300"
               aria-label="Existem filtros ativos"
             />
           )}
+
           <FontAwesomeIcon
             icon={mostrarFiltros ? faChevronUp : faChevronDown}
             className="text-[10px]"
           />
         </button>
 
+        {/* TEMA */}
+
         <ThemeToggle />
       </div>
+
+      {/* ====================================== */}
+      {/* STATUS DAS CATEGORIAS */}
+      {/* ====================================== */}
+
+      {carregandoCategorias && (
+        <p role="status" className="mb-2 text-xs text-slate-500">
+          Carregando categorias...
+        </p>
+      )}
+
+      {erroCategorias && (
+        <p role="alert" className="mb-2 text-xs text-red-600">
+          {erroCategorias}
+        </p>
+      )}
 
       {/* ====================================== */}
       {/* FILTROS AVANÇADOS */}
@@ -13523,16 +15534,21 @@ const ProductFilters = () => {
       <div
         id="filtros-avancados"
         className={`
-            ${mostrarFiltros ? "grid" : "hidden"}
-            grid-cols-1 sm:grid-cols-2 lg:grid-cols-12
-            gap-3
-          `}
+          ${mostrarFiltros ? "grid" : "hidden"}
+
+          grid-cols-1
+
+          lg:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.3fr)_auto]
+
+          gap-3
+          items-end
+        `}
       >
         {/* ================================== */}
-        {/* PESQUISA */}
+        {/* 1. PESQUISA */}
         {/* ================================== */}
 
-        <div className="lg:col-span-5">
+        <div className="min-w-0">
           <label htmlFor="filtro-pesquisa" className={labelClass}>
             Pesquisar produto
           </label>
@@ -13540,7 +15556,12 @@ const ProductFilters = () => {
           <div className="relative">
             <FontAwesomeIcon
               icon={faMagnifyingGlass}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+              className="
+                absolute left-3 top-1/2
+                -translate-y-1/2
+                text-slate-400
+                pointer-events-none
+              "
             />
 
             <input
@@ -13555,10 +15576,42 @@ const ProductFilters = () => {
         </div>
 
         {/* ================================== */}
-        {/* GÊNERO */}
+        {/* 2. OUTRAS CATEGORIAS */}
         {/* ================================== */}
 
-        <div className="lg:col-span-3">
+        <div className="min-w-0">
+          <label htmlFor="filtro-outras-categorias" className={labelClass}>
+            Outras categorias
+          </label>
+
+          <select
+            id="filtro-outras-categorias"
+            value={categoriaEmOutros ? categoria : ""}
+            onChange={(e) => selecionarCategoria(e.target.value || "Todos")}
+            disabled={carregandoCategorias || outrasCategorias.length === 0}
+            className={inputClass}
+          >
+            <option value="">
+              {carregandoCategorias
+                ? "Carregando..."
+                : outrasCategorias.length === 0
+                  ? "Nenhuma categoria adicional"
+                  : "Selecione uma categoria"}
+            </option>
+
+            {outrasCategorias.map((item) => (
+              <option key={item.id} value={item.nome}>
+                {item.nome}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* ================================== */}
+        {/* 3. GÊNERO */}
+        {/* ================================== */}
+
+        <div className="min-w-0">
           <label htmlFor="filtro-genero" className={labelClass}>
             Gênero
           </label>
@@ -13577,10 +15630,10 @@ const ProductFilters = () => {
         </div>
 
         {/* ================================== */}
-        {/* ORDENAÇÃO */}
+        {/* 4. ORDENAÇÃO */}
         {/* ================================== */}
 
-        <div className="lg:col-span-3">
+        <div className="min-w-0">
           <label htmlFor="filtro-ordenacao" className={labelClass}>
             Ordenar por
           </label>
@@ -13602,21 +15655,24 @@ const ProductFilters = () => {
         </div>
 
         {/* ================================== */}
-        {/* LIMPAR FILTROS */}
+        {/* 5. LIMPAR FILTROS */}
         {/* ================================== */}
 
-        <div className="lg:col-span-1 flex items-end">
+        <div className="min-w-0">
           <button
             type="button"
             onClick={limparFiltros}
             title="Limpar filtros"
             aria-label="Limpar filtros"
             className="
-              w-full bg-white
+              w-full lg:w-11
+              h-[42px]
+              flex items-center justify-center
+              bg-white
               border border-slate-300
               hover:bg-slate-200
               text-slate-700
-              rounded-lg py-2.5
+              rounded-lg
               cursor-pointer
               transition duration-300
             "
@@ -14604,6 +16660,12 @@ export default RegisterForm;
 
 
 ======================================================================
+ARQUIVO: src\services\atributosProdutosService.js
+======================================================================
+
+
+
+======================================================================
 ARQUIVO: src\services\atualizacoesService.js
 ======================================================================
 
@@ -14702,6 +16764,260 @@ export const operarCarrinho = async (usuarioId, acao, produtoId = null) => {
   }
 
   return data;
+};
+
+
+======================================================================
+ARQUIVO: src\services\categoriasService.js
+======================================================================
+
+import { supabase } from "../lib/supabase";
+
+// ==========================================
+// LISTAR CATEGORIAS
+// ==========================================
+
+export const listarCategorias = async () => {
+  const { data, error } = await supabase
+    .from("categorias_produtos")
+    .select("id, nome, slug, ativo, ordem, mostrar_filtro, destacar_filtro")
+    .order("ordem", { ascending: true })
+    .order("nome", { ascending: true });
+
+  if (error) throw error;
+
+  return data || [];
+};
+
+// ==========================================
+// LISTAR ATRIBUTOS DISPONÍVEIS
+// ==========================================
+
+export const listarAtributosProdutos = async () => {
+  const { data, error } = await supabase
+    .from("atributos_produtos")
+    .select("id, nome, slug, ativo, ordem")
+    .eq("ativo", true)
+    .order("ordem", { ascending: true })
+    .order("nome", { ascending: true });
+
+  if (error) throw error;
+
+  return data || [];
+};
+
+// ==========================================
+// CONSULTAR CONFIGURAÇÃO DA CATEGORIA
+// ==========================================
+
+export const consultarConfiguracaoCategoria = async (categoriaId) => {
+  if (!categoriaId) {
+    return {
+      tipos: [],
+      configuracoes: [],
+    };
+  }
+
+  const [respostaTipos, respostaAtributos] = await Promise.all([
+    supabase
+      .from("tipos_produtos")
+      .select("id, categoria_id, nome, slug, ativo, ordem")
+      .eq("categoria_id", categoriaId)
+      .order("ordem", { ascending: true }),
+
+    supabase
+      .from("categoria_atributos")
+      .select(
+        "categoria_id, atributo_id, disponivel, gera_variacao, obrigatorio, ordem",
+      )
+      .eq("categoria_id", categoriaId),
+  ]);
+
+  if (respostaTipos.error) {
+    throw respostaTipos.error;
+  }
+
+  if (respostaAtributos.error) {
+    throw respostaAtributos.error;
+  }
+
+  return {
+    tipos: respostaTipos.data || [],
+    configuracoes: respostaAtributos.data || [],
+  };
+};
+
+// ==========================================
+// SALVAR CONFIGURAÇÃO COMPLETA
+// ==========================================
+
+export const salvarConfiguracaoCategoria = async ({
+  categoria,
+  tipos = [],
+  atributos = [],
+}) => {
+  if (!categoria) {
+    throw new Error("Dados da categoria não informados.");
+  }
+
+  const nome = String(categoria.nome || "").trim();
+  const slug = String(categoria.slug || "").trim();
+
+  const ordem = Number(categoria.ordem);
+
+  if (nome.length < 2 || nome.length > 80) {
+    throw new Error("O nome da categoria deve ter entre 2 e 80 caracteres.");
+  }
+
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) {
+    throw new Error("Identificador da categoria inválido.");
+  }
+
+  if (!Number.isSafeInteger(ordem) || ordem < 0) {
+    throw new Error("Ordem de exibição inválida.");
+  }
+
+  // ========================================
+  // PREPARAR CATEGORIA
+  // ========================================
+
+  const dadosCategoria = {
+    id: categoria.id ?? null,
+    nome,
+    slug,
+    ativo: categoria.ativo === true,
+    ordem,
+    mostrar_filtro: categoria.mostrar_filtro !== false,
+    destacar_filtro:
+      categoria.mostrar_filtro !== false && categoria.destacar_filtro === true,
+  };
+
+  // ========================================
+  // PREPARAR TIPOS
+  // ========================================
+
+  const dadosTipos = tipos.map((tipo) => ({
+    id: tipo.id ?? null,
+    nome: String(tipo.nome || "").trim(),
+    slug: String(tipo.slug || "").trim(),
+    ativo: tipo.ativo === true,
+    ordem: Number(tipo.ordem),
+  }));
+
+  // ========================================
+  // PREPARAR ATRIBUTOS
+  // ========================================
+
+  const dadosAtributos = atributos.map((atributo) => {
+    const disponivel = atributo.disponivel === true;
+
+    return {
+      atributo_id: Number(atributo.atributo_id),
+      disponivel,
+      gera_variacao: disponivel && atributo.gera_variacao === true,
+      obrigatorio: disponivel && atributo.obrigatorio === true,
+      ordem: Number(atributo.ordem),
+    };
+  });
+
+  // ========================================
+  // EXECUTAR RPC TRANSACIONAL
+  // ========================================
+
+  const { data, error } = await supabase.rpc("salvar_configuracao_categoria", {
+    p_categoria: dadosCategoria,
+    p_tipos: dadosTipos,
+    p_atributos: dadosAtributos,
+  });
+
+  if (error) {
+    console.error("Erro ao salvar configuração da categoria:", error);
+
+    throw error;
+  }
+
+  return data;
+};
+
+// ==========================================
+// COMPATIBILIDADE COM CADASTRO ANTERIOR
+// ==========================================
+
+export const salvarCategoria = async (categoria) => {
+  const configuracao = await consultarConfiguracaoCategoria(categoria.id);
+
+  const atributosDisponiveis = await listarAtributosProdutos();
+
+  const atributos = atributosDisponiveis.map((atributo) => {
+    const existente = configuracao.configuracoes.find(
+      (item) => Number(item.atributo_id) === Number(atributo.id),
+    );
+
+    return {
+      atributo_id: atributo.id,
+      disponivel: existente?.disponivel === true,
+      gera_variacao: existente?.gera_variacao === true,
+      obrigatorio: existente?.obrigatorio === true,
+      ordem: existente?.ordem ?? atributo.ordem,
+    };
+  });
+
+  return salvarConfiguracaoCategoria({
+    categoria,
+    tipos: configuracao.tipos,
+    atributos,
+  });
+};
+
+export const listarCategoriasFiltro = async () => {
+  const { data, error } = await supabase
+    .from("categorias_produtos")
+    .select("id, nome, slug, ordem, destacar_filtro")
+    .eq("ativo", true)
+    .eq("mostrar_filtro", true)
+    .order("ordem", { ascending: true })
+    .order("nome", { ascending: true });
+
+  if (error) throw error;
+
+  return data || [];
+};
+
+// ==========================================
+// LISTAR CATEGORIAS ATIVAS
+// ==========================================
+
+export const listarCategoriasAtivas = async () => {
+  const { data, error } = await supabase
+    .from("categorias_produtos")
+    .select("id, nome, slug, ativo, ordem")
+    .eq("ativo", true)
+    .order("ordem", { ascending: true })
+    .order("nome", { ascending: true });
+
+  if (error) throw error;
+
+  return data || [];
+};
+
+// ==========================================
+// LISTAR TIPOS ATIVOS POR CATEGORIA
+// ==========================================
+
+export const listarTiposAtivosCategoria = async (categoriaId) => {
+  if (!categoriaId) return [];
+
+  const { data, error } = await supabase
+    .from("tipos_produtos")
+    .select("id, categoria_id, nome, slug, ativo, ordem")
+    .eq("categoria_id", categoriaId)
+    .eq("ativo", true)
+    .order("ordem", { ascending: true })
+    .order("nome", { ascending: true });
+
+  if (error) throw error;
+
+  return data || [];
 };
 
 
@@ -14963,10 +17279,24 @@ export const cadastrarFamilia = async (
     imagensExtras.forEach(extensaoImagem);
   }
 
+  // Enviar somente campos existentes na tabela e manter os legados sincronizados.
+  const atributos = dadosFamilia.atributos_configurados || {};
+  const dados = {
+    ...dadosFamilia,
+    atributos_configurados: Object.fromEntries(
+      Object.entries(atributos).filter(
+        ([, selecionado]) => selecionado === true,
+      ),
+    ),
+    varia_cor: atributos.cor === true,
+    varia_tamanho: atributos.tamanho === true,
+    varia_material_caixa: atributos["material-caixa"] === true,
+    varia_material_pulseira: atributos["material-pulseira"] === true,
+  };
   // 1. Cadastrar família
   const { data: familia, error: erroCadastro } = await supabase
     .from("familias_produtos")
-    .insert(dadosFamilia)
+    .insert(dados)
     .select()
     .single();
 
@@ -15829,7 +18159,9 @@ export const cadastrarProduto = async (dados) => {
         tipo,
         ativo,
         imagens_compartilhadas,
-        image
+        image,
+        atributos_configurados,
+        categoria_id
       `,
     )
     .eq("id", produto.familia_id)
@@ -15840,6 +18172,54 @@ export const cadastrarProduto = async (dados) => {
   if (!familia.ativo) {
     throw new Error("A família selecionada está inativa.");
   }
+
+  const slugs = Object.entries(familia.atributos_configurados || {})
+    .filter(([, ativo]) => ativo === true)
+    .map(([slug]) => slug);
+  const valores = produto.atributos_valores || {};
+  if (!valores || typeof valores !== "object" || Array.isArray(valores))
+    throw new Error("Características inválidas.");
+  const { data: atributosCatalogo, error: erroAtributos } = slugs.length
+    ? await supabase
+        .from("atributos_produtos")
+        .select("id,slug")
+        .in("slug", slugs)
+    : { data: [], error: null };
+  if (erroAtributos) throw erroAtributos;
+  const validos = new Set((atributosCatalogo || []).map((a) => a.slug));
+  if (validos.size !== slugs.length)
+    throw new Error("Configuração da família incompleta.");
+  let obrigatorios = new Set();
+  if (familia.categoria_id) {
+    const { data: regras, error: erroRegras } = await supabase
+      .from("categoria_atributos")
+      .select("atributo_id,obrigatorio")
+      .eq("categoria_id", familia.categoria_id)
+      .eq("disponivel", true);
+    if (erroRegras) throw erroRegras;
+    obrigatorios = new Set(
+      (regras || [])
+        .filter((r) => r.obrigatorio)
+        .map((r) => Number(r.atributo_id)),
+    );
+  }
+  for (const atributo of atributosCatalogo || []) {
+    if (
+      obrigatorios.has(Number(atributo.id)) &&
+      !String(valores[atributo.slug] || "").trim()
+    )
+      throw new Error(
+        `Preencha a característica obrigatória: ${atributo.slug}.`,
+      );
+  }
+  const atributosValidados = Object.fromEntries(
+    Object.entries(valores)
+      .filter(
+        ([slug, valor]) =>
+          validos.has(slug) && typeof valor === "string" && valor.trim(),
+      )
+      .map(([slug, valor]) => [slug, valor.trim()]),
+  );
 
   // ---------------------------------------------------
   // 2. DEFINIR O MODO DE IMAGENS
@@ -15870,6 +18250,12 @@ export const cadastrarProduto = async (dados) => {
   const dadosProduto = {
     ...produto,
     stock: 0,
+    preco_pix:
+      produto.preco_pix == null || produto.preco_pix === ""
+        ? null
+        : Number(produto.preco_pix),
+    atributos_valores: atributosValidados,
+    categoria_id: familia.categoria_id,
 
     // Informações definidas pela família
     brand: familia.brand,
@@ -16076,20 +18462,22 @@ export const buscarProdutoPorId = async (id) => {
       `
       *,
       familia:familias_produtos!familia_id (
-        id,
-        nome,
-        brand,
-        category,
-        tipo,
-        ativo,
-        varia_tamanho,
-        varia_cor,
-        varia_material_caixa,
-        varia_material_pulseira,
-        imagens_compartilhadas,
-        image,
-        images
-      )
+          id,
+          nome,
+          brand,
+          category,
+          tipo,
+          ativo,
+          categoria_id,
+          atributos_configurados,
+          varia_tamanho,
+          varia_cor,
+          varia_material_caixa,
+          varia_material_pulseira,
+          imagens_compartilhadas,
+          image,
+          images
+        )
     `,
     )
     .eq("id", id)
@@ -16132,29 +18520,13 @@ export const buscarProdutoPorId = async (id) => {
 // CONSULTAR VARIAÇÕES DE UMA FAMÍLIA
 export const buscarVariacoesFamilia = async (familiaId) => {
   if (!familiaId) return [];
-
   const { data, error } = await supabase
     .from("produtos")
-    .select(
-      `
-      id,
-      sku,
-      name,
-      color,
-      tamanho,
-      caseMaterial,
-      strapMaterial,
-      price,
-      stock,
-      active
-    `,
-    )
+    .select("id, sku, name, atributos_valores, price, stock, active")
     .eq("familia_id", familiaId)
     .eq("active", true)
-    .order("id", { ascending: true });
-
+    .order("id");
   if (error) throw error;
-
   return data || [];
 };
 
@@ -16171,6 +18543,7 @@ export const buscarProdutosCarrinho = async (ids) => {
       name,
       brand,
       price,
+      preco_pix,
       stock,
       active,
       image,
@@ -16206,6 +18579,109 @@ export const buscarProdutosCarrinho = async (ids) => {
       image: obterUrl(caminhoCapa),
     };
   });
+};
+
+
+======================================================================
+ARQUIVO: src\services\tiposProdutosService.js
+======================================================================
+
+import { supabase } from "../lib/supabase";
+
+// ==========================================
+// LISTAR TIPOS
+// ==========================================
+
+export const listarTiposProdutos = async (categoriaId = null) => {
+  let consulta = supabase
+    .from("tipos_produtos")
+    .select(
+      `
+      id,
+      categoria_id,
+      nome,
+      slug,
+      ativo,
+      ordem,
+      categoria:categorias_produtos (
+        id,
+        nome,
+        ativo
+      )
+    `,
+    )
+    .order("ordem", { ascending: true })
+    .order("nome", { ascending: true });
+
+  if (categoriaId != null && categoriaId !== "") {
+    consulta = consulta.eq("categoria_id", categoriaId);
+  }
+
+  const { data, error } = await consulta;
+
+  if (error) throw error;
+
+  return data || [];
+};
+
+// ==========================================
+// SALVAR TIPO
+// ==========================================
+
+export const salvarTipoProduto = async (tipo) => {
+  const nome = String(tipo.nome || "").trim();
+  const slug = String(tipo.slug || "")
+    .trim()
+    .toLowerCase();
+  const categoriaId = Number(tipo.categoria_id);
+  const ordem = Number(tipo.ordem);
+
+  if (nome.length < 2 || nome.length > 80) {
+    throw new Error("O nome deve ter entre 2 e 80 caracteres.");
+  }
+
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) {
+    throw new Error("Identificador inválido.");
+  }
+
+  if (!Number.isSafeInteger(categoriaId) || categoriaId <= 0) {
+    throw new Error("Selecione uma categoria válida.");
+  }
+
+  if (!Number.isSafeInteger(ordem) || ordem < 0) {
+    throw new Error("Informe uma ordem válida.");
+  }
+
+  const dados = {
+    categoria_id: categoriaId,
+    nome,
+    slug,
+    ativo: Boolean(tipo.ativo),
+    ordem,
+  };
+
+  if (tipo.id) {
+    const { data, error } = await supabase
+      .from("tipos_produtos")
+      .update(dados)
+      .eq("id", tipo.id)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    return data;
+  }
+
+  const { data, error } = await supabase
+    .from("tipos_produtos")
+    .insert(dados)
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return data;
 };
 
 
@@ -16330,6 +18806,73 @@ export default function FormInput({
     </div>
   );
 }
+
+
+======================================================================
+ARQUIVO: src\utils\precosVenda.js
+======================================================================
+
+// Cálculo em centavos: o valor definitivo é conferido pelas RPCs do Supabase.
+const LIMITE_CENTAVOS = 99_999_999_999_999; // numeric(14,2)
+
+const emCentavos = (valor) => {
+  if (valor == null || valor === "" || !["number", "string"].includes(typeof valor)) {
+    return null;
+  }
+  if (typeof valor === "string" && !valor.trim()) return null;
+  const numero = Number(valor);
+  if (!Number.isFinite(numero) || numero < 0) return null;
+  const centavos = Math.round(numero * 100);
+  return Number.isSafeInteger(centavos) && centavos <= LIMITE_CENTAVOS
+    ? centavos
+    : null;
+};
+
+export const calcularValoresProduto = (produto, formaPagamento, quantidade) => {
+  if (!Number.isSafeInteger(quantidade) || quantidade <= 0) return null;
+  const original = emCentavos(produto?.price);
+  if (original === null) return null;
+  const pix = emCentavos(produto?.preco_pix);
+  const efetivo =
+    formaPagamento === "pix" && pix !== null && pix > 0 && pix < original
+      ? pix
+      : original;
+  const originalTotal = original * quantidade;
+  const efetivoTotal = efetivo * quantidade;
+  if (
+    !Number.isSafeInteger(originalTotal) ||
+    !Number.isSafeInteger(efetivoTotal) ||
+    originalTotal > LIMITE_CENTAVOS ||
+    efetivoTotal > LIMITE_CENTAVOS
+  ) return null;
+  return {
+    precoOriginal: original / 100,
+    precoUnitario: efetivo / 100,
+    subtotalOriginal: originalTotal / 100,
+    subtotal: efetivoTotal / 100,
+    descontoPix: (originalTotal - efetivoTotal) / 100,
+    subtotalOriginalCentavos: originalTotal,
+    subtotalCentavos: efetivoTotal,
+  };
+};
+
+export const calcularTotaisVenda = (produtos) => {
+  const valores = produtos.map((produto) => produto.valoresVenda);
+  if (!valores.length || valores.some((item) => item === null || item === undefined)) return null;
+  const original = valores.reduce((total, item) => total + item.subtotalOriginalCentavos, 0);
+  const efetivo = valores.reduce((total, item) => total + item.subtotalCentavos, 0);
+  if (
+    !Number.isSafeInteger(original) ||
+    !Number.isSafeInteger(efetivo) ||
+    original > LIMITE_CENTAVOS ||
+    efetivo > LIMITE_CENTAVOS
+  ) return null;
+  return {
+    subtotalOriginal: original / 100,
+    subtotal: efetivo / 100,
+    descontoPix: (original - efetivo) / 100,
+  };
+};
 
 
 ======================================================================

@@ -69,7 +69,9 @@ export const cadastrarProduto = async (dados) => {
         tipo,
         ativo,
         imagens_compartilhadas,
-        image
+        image,
+        atributos_configurados,
+        categoria_id
       `,
     )
     .eq("id", produto.familia_id)
@@ -80,6 +82,54 @@ export const cadastrarProduto = async (dados) => {
   if (!familia.ativo) {
     throw new Error("A família selecionada está inativa.");
   }
+
+  const slugs = Object.entries(familia.atributos_configurados || {})
+    .filter(([, ativo]) => ativo === true)
+    .map(([slug]) => slug);
+  const valores = produto.atributos_valores || {};
+  if (!valores || typeof valores !== "object" || Array.isArray(valores))
+    throw new Error("Características inválidas.");
+  const { data: atributosCatalogo, error: erroAtributos } = slugs.length
+    ? await supabase
+        .from("atributos_produtos")
+        .select("id,slug")
+        .in("slug", slugs)
+    : { data: [], error: null };
+  if (erroAtributos) throw erroAtributos;
+  const validos = new Set((atributosCatalogo || []).map((a) => a.slug));
+  if (validos.size !== slugs.length)
+    throw new Error("Configuração da família incompleta.");
+  let obrigatorios = new Set();
+  if (familia.categoria_id) {
+    const { data: regras, error: erroRegras } = await supabase
+      .from("categoria_atributos")
+      .select("atributo_id,obrigatorio")
+      .eq("categoria_id", familia.categoria_id)
+      .eq("disponivel", true);
+    if (erroRegras) throw erroRegras;
+    obrigatorios = new Set(
+      (regras || [])
+        .filter((r) => r.obrigatorio)
+        .map((r) => Number(r.atributo_id)),
+    );
+  }
+  for (const atributo of atributosCatalogo || []) {
+    if (
+      obrigatorios.has(Number(atributo.id)) &&
+      !String(valores[atributo.slug] || "").trim()
+    )
+      throw new Error(
+        `Preencha a característica obrigatória: ${atributo.slug}.`,
+      );
+  }
+  const atributosValidados = Object.fromEntries(
+    Object.entries(valores)
+      .filter(
+        ([slug, valor]) =>
+          validos.has(slug) && typeof valor === "string" && valor.trim(),
+      )
+      .map(([slug, valor]) => [slug, valor.trim()]),
+  );
 
   // ---------------------------------------------------
   // 2. DEFINIR O MODO DE IMAGENS
@@ -110,6 +160,12 @@ export const cadastrarProduto = async (dados) => {
   const dadosProduto = {
     ...produto,
     stock: 0,
+    preco_pix:
+      produto.preco_pix == null || produto.preco_pix === ""
+        ? null
+        : Number(produto.preco_pix),
+    atributos_valores: atributosValidados,
+    categoria_id: familia.categoria_id,
 
     // Informações definidas pela família
     brand: familia.brand,
@@ -316,20 +372,22 @@ export const buscarProdutoPorId = async (id) => {
       `
       *,
       familia:familias_produtos!familia_id (
-        id,
-        nome,
-        brand,
-        category,
-        tipo,
-        ativo,
-        varia_tamanho,
-        varia_cor,
-        varia_material_caixa,
-        varia_material_pulseira,
-        imagens_compartilhadas,
-        image,
-        images
-      )
+          id,
+          nome,
+          brand,
+          category,
+          tipo,
+          ativo,
+          categoria_id,
+          atributos_configurados,
+          varia_tamanho,
+          varia_cor,
+          varia_material_caixa,
+          varia_material_pulseira,
+          imagens_compartilhadas,
+          image,
+          images
+        )
     `,
     )
     .eq("id", id)
@@ -372,29 +430,13 @@ export const buscarProdutoPorId = async (id) => {
 // CONSULTAR VARIAÇÕES DE UMA FAMÍLIA
 export const buscarVariacoesFamilia = async (familiaId) => {
   if (!familiaId) return [];
-
   const { data, error } = await supabase
     .from("produtos")
-    .select(
-      `
-      id,
-      sku,
-      name,
-      color,
-      tamanho,
-      caseMaterial,
-      strapMaterial,
-      price,
-      stock,
-      active
-    `,
-    )
+    .select("id, sku, name, atributos_valores, price, stock, active")
     .eq("familia_id", familiaId)
     .eq("active", true)
-    .order("id", { ascending: true });
-
+    .order("id");
   if (error) throw error;
-
   return data || [];
 };
 
@@ -411,6 +453,7 @@ export const buscarProdutosCarrinho = async (ids) => {
       name,
       brand,
       price,
+      preco_pix,
       stock,
       active,
       image,

@@ -1,7 +1,8 @@
-
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
+
 import ThemeToggle from "../../components/Cabeçalho/ThemeToggle";
+import { supabase } from "../../lib/supabase";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
@@ -29,14 +30,60 @@ const ProductFilters = () => {
   // ESTADOS
   // ==========================================
 
-  const [mostrarFiltros, setMostrarFiltros] = useState(false);
+  const [categorias, setCategorias] = useState([]);
+  const [carregandoCategorias, setCarregandoCategorias] = useState(true);
+  const [erroCategorias, setErroCategorias] = useState("");
 
+  const [mostrarFiltros, setMostrarFiltros] = useState(false);
   const [textoPesquisa, setTextoPesquisa] = useState(pesquisa);
 
   const pesquisaPendenteRef = useRef(false);
 
   // ==========================================
-  // ATUALIZAR FILTROS NA URL
+  // CONSULTAR CATEGORIAS DINÂMICAS
+  // ==========================================
+
+  useEffect(() => {
+    let ativo = true;
+
+    const carregar = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("categorias_produtos")
+          .select("id, nome, slug, ordem, destacar_filtro")
+          .eq("ativo", true)
+          .eq("mostrar_filtro", true)
+          .order("ordem", { ascending: true })
+          .order("nome", { ascending: true });
+
+        if (error) throw error;
+
+        if (ativo) {
+          setCategorias(data || []);
+          setErroCategorias("");
+        }
+      } catch (error) {
+        console.error("Erro ao consultar categorias:", error);
+
+        if (ativo) {
+          setErroCategorias("Não foi possível carregar as categorias.");
+        }
+      } finally {
+        if (ativo) {
+          setCarregandoCategorias(false);
+        }
+      }
+    };
+
+    carregar();
+
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  // ==========================================
+  // ATUALIZAR FILTROS DA URL
   // ==========================================
 
   const atualizarFiltro = (campo, valor) => {
@@ -61,7 +108,7 @@ const ProductFilters = () => {
   };
 
   // ==========================================
-  // SINCRONIZAR PESQUISA COM A URL
+  // SINCRONIZAR PESQUISA
   // ==========================================
 
   useEffect(() => {
@@ -79,16 +126,11 @@ const ProductFilters = () => {
 
     const timer = setTimeout(() => {
       pesquisaPendenteRef.current = false;
-
       atualizarFiltro("search", textoPesquisa.trim());
     }, 400);
 
     return () => clearTimeout(timer);
   }, [textoPesquisa]);
-
-  // ==========================================
-  // DIGITAÇÃO DA PESQUISA
-  // ==========================================
 
   const alterarPesquisa = (valor) => {
     pesquisaPendenteRef.current = true;
@@ -101,94 +143,127 @@ const ProductFilters = () => {
 
   const limparFiltros = () => {
     pesquisaPendenteRef.current = false;
-
     setTextoPesquisa("");
 
     setSearchParams({}, { replace: true });
   };
 
   // ==========================================
-  // CATEGORIAS
+  // SELECIONAR CATEGORIA
   // ==========================================
 
-  const categorias = [
-    {
-      valor: "Todos",
-      texto: "Todos",
-    },
-    {
-      valor: "Relógios",
-      texto: "Relógios",
-    },
-    {
-      valor: "Acessórios",
-      texto: "Acessórios",
-    },
+  const selecionarCategoria = (nome) => {
+    atualizarFiltro("category", nome);
+  };
+
+  // ==========================================
+  // ORGANIZAR CATEGORIAS
+  // ==========================================
+
+  const categoriasDestacadas = categorias.filter(
+    (item) => item.destacar_filtro === true,
+  );
+
+  const outrasCategorias = categorias.filter(
+    (item) => item.destacar_filtro !== true,
+  );
+
+  const categoriasPrincipais = [
+    { id: "todos", nome: "Todos" },
+    ...categoriasDestacadas,
   ];
 
+  const categoriaEmOutros = outrasCategorias.some(
+    (item) => item.nome === categoria,
+  );
+
   // ==========================================
-  // FILTROS AVANÇADOS ATIVOS
+  // IDENTIFICAR FILTROS ATIVOS
   // ==========================================
 
   const filtrosAvancadosAtivos =
-    genero !== "Todos" || ordenacao !== "recentes" || pesquisa.trim() !== "";
+    categoriaEmOutros ||
+    genero !== "Todos" ||
+    ordenacao !== "recentes" ||
+    pesquisa.trim() !== "";
 
   // ==========================================
-  // ESTILOS
+  // CLASSES
   // ==========================================
 
-  const inputClass =
-    "w-full bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500 transition";
+  const inputClass = `
+    w-full min-w-0
+    bg-white
+    border border-slate-300
+    rounded-lg
+    px-3 py-2.5
+    text-sm text-slate-800
+    outline-none
+    focus:ring-2 focus:ring-blue-500
+    transition
+  `;
 
   const labelClass = "block text-xs font-medium text-slate-600 mb-1";
+
+  const classeBotao = (selecionado) => `
+    flex items-center justify-center gap-1.5
+    min-w-0
+    rounded-lg
+    px-2 sm:px-5 py-2
+    text-[11px] sm:text-sm
+    font-semibold
+    cursor-pointer
+    transition duration-300
+    ${
+      selecionado
+        ? "bg-slate-950 text-white"
+        : "bg-white border border-slate-300 text-slate-700 hover:bg-slate-200"
+    }
+  `;
+
+  // ==========================================
+  // INTERFACE
+  // ==========================================
 
   return (
     <section
       className="
-              sticky top-[var(--altura-cabecalho,80px)] z-40
-              bg-stone-100
-              rounded-xl shadow-md
-              border border-slate-200
-              p-3 sm:p-4
-              mb-4
-            "
+        sticky
+        top-[var(--altura-cabecalho,80px)]
+        z-40
+        bg-stone-100
+        rounded-xl
+        shadow-md
+        border border-slate-200
+        p-3 sm:p-4
+        mb-4
+      "
     >
       {/* ====================================== */}
-      {/* CATEGORIAS */}
+      {/* BARRA PRINCIPAL */}
       {/* ====================================== */}
 
       <div
-        className={`flex flex-wrap items-center gap-2 ${mostrarFiltros ? "mb-3 sm:mb-5" : ""}`}
+        className={`
+          flex flex-wrap items-center gap-2
+          ${mostrarFiltros ? "mb-3 sm:mb-5" : ""}
+        `}
       >
-        {categorias.map((item) => {
-          const selecionado = categoria === item.valor;
+        {/* CATEGORIAS DESTACADAS */}
 
-          return (
-            <button
-              key={item.valor}
-              type="button"
-              onClick={() => atualizarFiltro("category", item.valor)}
-              aria-pressed={selecionado}
-              className={`
-                px-3 sm:px-5 py-2
-                rounded-lg text-xs sm:text-sm
-                font-semibold cursor-pointer
-                transition duration-300
-                ${
-                  selecionado
-                    ? "bg-slate-950 text-white"
-                    : "bg-white border border-slate-300 text-slate-700 hover:bg-slate-200"
-                }
-              `}
-            >
-              {item.texto}
-            </button>
-          );
-        })}
+        {categoriasPrincipais.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => selecionarCategoria(item.nome)}
+            aria-pressed={categoria === item.nome}
+            className={classeBotao(categoria === item.nome)}
+          >
+            {item.nome}
+          </button>
+        ))}
 
-        {/* ================================== */}
-        {/* BOTÃO FILTROS - MOBILE */}
-        {/* ================================== */}
+        {/* BOTÃO FILTROS */}
 
         <button
           type="button"
@@ -196,10 +271,13 @@ const ProductFilters = () => {
           aria-expanded={mostrarFiltros}
           aria-controls="filtros-avancados"
           className={`
-            flex items-center justify-center gap-2
-            rounded-lg px-3 py-2
-            text-xs font-semibold
-            cursor-pointer transition duration-300
+            flex items-center justify-center gap-1.5
+            rounded-lg
+            px-2 sm:px-4 py-2
+            text-[11px] sm:text-sm
+            font-semibold
+            cursor-pointer
+            transition duration-300
             ${
               mostrarFiltros || filtrosAvancadosAtivos
                 ? "bg-blue-600 text-white"
@@ -208,21 +286,42 @@ const ProductFilters = () => {
           `}
         >
           <FontAwesomeIcon icon={faSliders} />
-          Filtros
+
+          <span>Filtros</span>
+
           {filtrosAvancadosAtivos && (
             <span
               className="w-2 h-2 rounded-full bg-amber-300"
               aria-label="Existem filtros ativos"
             />
           )}
+
           <FontAwesomeIcon
             icon={mostrarFiltros ? faChevronUp : faChevronDown}
             className="text-[10px]"
           />
         </button>
 
+        {/* TEMA */}
+
         <ThemeToggle />
       </div>
+
+      {/* ====================================== */}
+      {/* STATUS DAS CATEGORIAS */}
+      {/* ====================================== */}
+
+      {carregandoCategorias && (
+        <p role="status" className="mb-2 text-xs text-slate-500">
+          Carregando categorias...
+        </p>
+      )}
+
+      {erroCategorias && (
+        <p role="alert" className="mb-2 text-xs text-red-600">
+          {erroCategorias}
+        </p>
+      )}
 
       {/* ====================================== */}
       {/* FILTROS AVANÇADOS */}
@@ -231,16 +330,21 @@ const ProductFilters = () => {
       <div
         id="filtros-avancados"
         className={`
-            ${mostrarFiltros ? "grid" : "hidden"}
-            grid-cols-1 sm:grid-cols-2 lg:grid-cols-12
-            gap-3
-          `}
+          ${mostrarFiltros ? "grid" : "hidden"}
+
+          grid-cols-1
+
+          lg:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.3fr)_auto]
+
+          gap-3
+          items-end
+        `}
       >
         {/* ================================== */}
-        {/* PESQUISA */}
+        {/* 1. PESQUISA */}
         {/* ================================== */}
 
-        <div className="lg:col-span-5">
+        <div className="min-w-0">
           <label htmlFor="filtro-pesquisa" className={labelClass}>
             Pesquisar produto
           </label>
@@ -248,7 +352,12 @@ const ProductFilters = () => {
           <div className="relative">
             <FontAwesomeIcon
               icon={faMagnifyingGlass}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+              className="
+                absolute left-3 top-1/2
+                -translate-y-1/2
+                text-slate-400
+                pointer-events-none
+              "
             />
 
             <input
@@ -263,10 +372,42 @@ const ProductFilters = () => {
         </div>
 
         {/* ================================== */}
-        {/* GÊNERO */}
+        {/* 2. OUTRAS CATEGORIAS */}
         {/* ================================== */}
 
-        <div className="lg:col-span-3">
+        <div className="min-w-0">
+          <label htmlFor="filtro-outras-categorias" className={labelClass}>
+            Outras categorias
+          </label>
+
+          <select
+            id="filtro-outras-categorias"
+            value={categoriaEmOutros ? categoria : ""}
+            onChange={(e) => selecionarCategoria(e.target.value || "Todos")}
+            disabled={carregandoCategorias || outrasCategorias.length === 0}
+            className={inputClass}
+          >
+            <option value="">
+              {carregandoCategorias
+                ? "Carregando..."
+                : outrasCategorias.length === 0
+                  ? "Nenhuma categoria adicional"
+                  : "Selecione uma categoria"}
+            </option>
+
+            {outrasCategorias.map((item) => (
+              <option key={item.id} value={item.nome}>
+                {item.nome}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* ================================== */}
+        {/* 3. GÊNERO */}
+        {/* ================================== */}
+
+        <div className="min-w-0">
           <label htmlFor="filtro-genero" className={labelClass}>
             Gênero
           </label>
@@ -285,10 +426,10 @@ const ProductFilters = () => {
         </div>
 
         {/* ================================== */}
-        {/* ORDENAÇÃO */}
+        {/* 4. ORDENAÇÃO */}
         {/* ================================== */}
 
-        <div className="lg:col-span-3">
+        <div className="min-w-0">
           <label htmlFor="filtro-ordenacao" className={labelClass}>
             Ordenar por
           </label>
@@ -310,21 +451,24 @@ const ProductFilters = () => {
         </div>
 
         {/* ================================== */}
-        {/* LIMPAR FILTROS */}
+        {/* 5. LIMPAR FILTROS */}
         {/* ================================== */}
 
-        <div className="lg:col-span-1 flex items-end">
+        <div className="min-w-0">
           <button
             type="button"
             onClick={limparFiltros}
             title="Limpar filtros"
             aria-label="Limpar filtros"
             className="
-              w-full bg-white
+              w-full lg:w-11
+              h-[42px]
+              flex items-center justify-center
+              bg-white
               border border-slate-300
               hover:bg-slate-200
               text-slate-700
-              rounded-lg py-2.5
+              rounded-lg
               cursor-pointer
               transition duration-300
             "
