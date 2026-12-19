@@ -702,7 +702,7 @@ body,
 #root
   #cart
   article
-  :is(.hover\\:bg-gray-300, .hover\\:bg-slate-300):hover:not(:disabled) {
+  :is(.hover\:bg-gray-300, .hover\:bg-slate-300):hover:not(:disabled) {
   background: var(--hmo-hover);
 }
 #root #cart .hmo-price {
