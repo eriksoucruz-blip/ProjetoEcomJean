@@ -1,4 +1,3 @@
-
 import {
   ResponsiveContainer,
   BarChart,
@@ -12,7 +11,7 @@ import {
 
 const GraficoFinanceiro = ({ movimentacoes }) => {
   const dadosAgrupados = movimentacoes.reduce((acumulador, item) => {
-    const dia = item.data.split("-")[2];
+    const dia = item.data;
 
     if (!acumulador[dia]) {
       acumulador[dia] = {
@@ -32,7 +31,7 @@ const GraficoFinanceiro = ({ movimentacoes }) => {
   }, {});
 
   const dados = Object.values(dadosAgrupados).sort(
-    (a, b) => Number(a.dia) - Number(b.dia),
+    (a, b) => a.dia.localeCompare(b.dia),
   );
 
   return (
@@ -51,11 +50,17 @@ const GraficoFinanceiro = ({ movimentacoes }) => {
             <BarChart data={dados}>
               <CartesianGrid stroke="var(--hmo-linha)" strokeDasharray="3 3" vertical={false} />
 
-              <XAxis dataKey="dia" tick={{fill:"var(--hmo-texto-sec)"}} />
+              <XAxis
+                dataKey="dia"
+                tickFormatter={(data) => data.slice(8, 10) + "/" + data.slice(5, 7) + "/" + data.slice(2, 4)}
+                tick={{ fill: "var(--hmo-texto-sec)", fontSize: 11 }}
+                minTickGap={20}
+              />
 
               <YAxis width={65} tick={{fill:"var(--hmo-texto-sec)"}} />
 
               <Tooltip
+                labelFormatter={(data) => String(data).split("-").reverse().join("/")}
                 cursor={{ fill:"var(--hmo-hover)", opacity:0.35 }}
                 contentStyle={{ background:"var(--hmo-card)", color:"var(--hmo-texto)", border:"1px solid var(--hmo-linha)", borderRadius:8 }}
                 itemStyle={{ color:"var(--hmo-texto)" }}

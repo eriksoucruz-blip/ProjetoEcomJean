@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useLoading } from "../contexts/LoadingContext";
@@ -7,6 +6,7 @@ import { useAuthContext } from "../contexts/AuthContext";
 import { listarPedidos, STATUS_PEDIDO } from "../services/pedidosService";
 
 import PedidoCard from "./PedidoCard";
+import { listarRepassesFretePedidos } from "../services/freteFinanceiroService";
 
 const ListaPedidos = ({ administrativo = false }) => {
   const { usuario, loadingAuth } = useAuthContext();
@@ -22,6 +22,7 @@ const ListaPedidos = ({ administrativo = false }) => {
   });
 
   const [filtro, setFiltro] = useState("todos");
+  const [erroRepasses, setErroRepasses] = useState("");
 
   const versao = useRef(0);
 
@@ -42,9 +43,25 @@ const ListaPedidos = ({ administrativo = false }) => {
     }));
 
     try {
-      const pedidos = await withLoading(() => listarPedidos(administrativo ? null : id), "Consultando pedidos...");
+      const { pedidos, falhaRepasses } = await withLoading(async () => {
+        const lista = await listarPedidos(administrativo ? null : id);
+        if (!administrativo || !lista.length) return { pedidos: lista, falhaRepasses: "" };
+        try {
+          const repasses = await listarRepassesFretePedidos(lista.map((p) => p.id));
+          const porPedido = new Map(repasses.map((r) => [String(r.pedido_id), r]));
+          return {
+            pedidos: lista.map((p) => ({ ...p, controle_frete: porPedido.get(String(p.id)) || null })),
+            falhaRepasses: "",
+          };
+        } catch (error) {
+          // Não interromper as demais operações de venda se o controle de repasse falhar.
+          console.error("Erro ao consultar repasses:", error);
+          return { pedidos: lista, falhaRepasses: "Controle de fretes indisponível. Atualize antes de registrar repasses." };
+        }
+      }, "Consultando pedidos...");
 
       if (v === versao.current) {
+        setErroRepasses(falhaRepasses);
         setEstado({
           id,
           pedidos,
@@ -95,9 +112,11 @@ const ListaPedidos = ({ administrativo = false }) => {
 
   const pedidos = estado.id === id ? estado.pedidos : [];
 
-  const lista = pedidos.filter(
-    (pedido) => filtro === "todos" || pedido.status === filtro,
-  );
+  const lista = pedidos.filter((pedido) => {
+    if (filtro === "frete_pendente" && administrativo)
+      return Number(pedido.controle_frete?.pendente || 0) > 0;
+    return filtro === "todos" || pedido.status === filtro;
+  });
 
   const carregando = loadingAuth || estado.id !== id || estado.carregando;
 
@@ -176,6 +195,7 @@ const ListaPedidos = ({ administrativo = false }) => {
             className="block border border-slate-300 rounded-lg p-2 mt-1 w-full sm:w-auto"
           >
             <option value="todos">Todos</option>
+            {administrativo && <option value="frete_pendente">Frete a repassar</option>}
 
             {Object.entries(STATUS_PEDIDO).map(([codigo, descricao]) => (
               <option value={codigo} key={codigo}>
@@ -191,6 +211,10 @@ const ListaPedidos = ({ administrativo = false }) => {
           <p role="alert" className="text-red-600">
             {estado.erro}
           </p>
+        )}
+
+        {administrativo && erroRepasses && estado.id === id && (
+          <p role="alert" className="text-amber-700 text-sm">{erroRepasses}</p>
         )}
 
         {/* CARREGAMENTO */}

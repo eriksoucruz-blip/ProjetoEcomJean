@@ -27,7 +27,13 @@ export const cadastrarFamilia = async (
   imagemCapa,
   imagensExtras = [],
 ) => {
-  const compartilhar = dadosFamilia.imagens_compartilhadas;
+  const tipoAgrupamento = dadosFamilia.tipo_agrupamento ?? "variacoes";
+  if (!["variacoes", "generica"].includes(tipoAgrupamento)) {
+    throw new Error("Finalidade da família inválida.");
+  }
+  const generica = tipoAgrupamento === "generica";
+  const compartilhar =
+    !generica && dadosFamilia.imagens_compartilhadas === true;
 
   if (compartilhar && !imagemCapa) {
     throw new Error("Selecione uma imagem de capa para a família.");

@@ -40,7 +40,27 @@ export const listarPedidos = async (usuarioId = null) => {
   if (usuarioId) consulta = consulta.eq("usuario_id", usuarioId);
   const { data, error } = await consulta;
   if (error) throw error;
-  return data || [];
+  const pedidos = data || [];
+  // Somente na listagem administrativa: complementa com telefones dos perfis
+  // que a política RLS autorizar o usuário atual a consultar.
+  if (usuarioId || pedidos.length === 0) return pedidos;
+  const ids = pedidos.map((p) => p.id).filter((id) => id != null);
+  if (!ids.length) return pedidos;
+  const { data: contatos, error: erroContatos } = await supabase.rpc(
+    "listar_telefones_pedidos_vendas",
+    { p_pedidos: ids },
+  );
+  if (erroContatos) {
+    console.warn("Contatos de pedidos indisponíveis:", erroContatos.message);
+    return pedidos;
+  }
+  const telefones = new Map(
+    (contatos || []).map((item) => [String(item.pedido_id), item.telefone]),
+  );
+  return pedidos.map((pedido) => ({
+    ...pedido,
+    telefone_cliente: telefones.get(String(pedido.id)) || null,
+  }));
 };
 
 export const cotarFretePedido = async (id, frete, previsao) => {
@@ -179,19 +199,31 @@ export const confirmarEntregaPedido = async (
 // CONFIRMAR PAGAMENTO ADMINISTRATIVO (somente ADMIN no servidor)
 export const confirmarPagamentoManual = async (
   pedidoId,
-  { origem, formaPagamento, observacao = "", referencia = "", verificado = false },
+  {
+    origem,
+    formaPagamento,
+    observacao = "",
+    referencia = "",
+    verificado = false,
+  },
 ) => {
   if (!["simulado", "manual"].includes(origem)) {
     throw new Error("Origem de pagamento inválida.");
   }
-  if (!["pix", "cartao", "dinheiro", "transferencia", "boleto"].includes(formaPagamento)) {
+  if (
+    !["pix", "cartao", "dinheiro", "transferencia", "boleto"].includes(
+      formaPagamento,
+    )
+  ) {
     throw new Error("Forma de pagamento inválida.");
   }
   if (observacao.trim().length > 500 || referencia.trim().length > 150) {
     throw new Error("Observação ou referência excede o limite.");
   }
   if (origem === "manual" && (!verificado || !referencia.trim())) {
-    throw new Error("Confirme a conferência do recebimento real e informe a referência.");
+    throw new Error(
+      "Confirme a conferência do recebimento real e informe a referência.",
+    );
   }
 
   const { data, error } = await supabase.rpc("confirmar_pagamento_manual", {

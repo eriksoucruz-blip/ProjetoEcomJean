@@ -18,11 +18,13 @@ import { useAlert } from "../contexts/AlertContext";
 import { useAuthContext } from "../contexts/AuthContext";
 import { FORMAS_PAGAMENTO } from "../services/financeiroService";
 import ConfirmacaoPagamentoModal from "./ConfirmacaoPagamentoModal";
+import ControleRepasseFrete from "./ControleRepasseFrete";
 import { useLoading } from "../contexts/LoadingContext";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
 import { faFloppyDisk } from "@fortawesome/free-solid-svg-icons";
+import { faWhatsapp } from "@fortawesome/free-brands-svg-icons";
 
 // ==========================================
 // FORMATAÇÃO
@@ -136,8 +138,13 @@ const ModalAvancoPedido = ({ pedido, modo, hoje, onFechar, onConfirmar }) => {
     e.preventDefault();
     if (bloqueioRef.current) return;
 
-    if (!envio && (!dataEnvio || dataEntrega < dataEnvio ||
-        !dataEntrega || dataEntrega > hoje)) {
+    if (
+      !envio &&
+      (!dataEnvio ||
+        dataEntrega < dataEnvio ||
+        !dataEntrega ||
+        dataEntrega > hoje)
+    ) {
       setErro("Informe a data efetiva entre a data do envio e hoje.");
       return;
     }
@@ -236,7 +243,9 @@ const ModalAvancoPedido = ({ pedido, modo, hoje, onFechar, onConfirmar }) => {
               value={observacao}
               disabled={processando}
               onChange={(e) => setObservacao(e.target.value)}
-              placeholder={envio ? "Detalhes do envio..." : "Detalhes da entrega..."}
+              placeholder={
+                envio ? "Detalhes do envio..." : "Detalhes da entrega..."
+              }
               className="mt-2 block w-full resize-y rounded-lg border border-slate-500 bg-[#242424] p-3 text-white"
             />
             <span className="mt-1 block text-right text-xs text-slate-400">
@@ -249,7 +258,9 @@ const ModalAvancoPedido = ({ pedido, modo, hoje, onFechar, onConfirmar }) => {
             </p>
           )}
           {erro && (
-            <p role="alert" className="text-sm text-red-300">{erro}</p>
+            <p role="alert" className="text-sm text-red-300">
+              {erro}
+            </p>
           )}
           {processando && (
             <p role="status" className="text-sm text-slate-300">
@@ -270,7 +281,11 @@ const ModalAvancoPedido = ({ pedido, modo, hoje, onFechar, onConfirmar }) => {
               disabled={processando || (!envio && (!dataEnvio || !dataEntrega))}
               className="rounded-lg bg-[#d7b77a] px-5 py-2.5 font-semibold text-[#29251d] disabled:opacity-50"
             >
-              {processando ? "Processando..." : envio ? "Confirmar envio" : "Confirmar entrega"}
+              {processando
+                ? "Processando..."
+                : envio
+                  ? "Confirmar envio"
+                  : "Confirmar entrega"}
             </button>
           </div>
         </form>
@@ -352,6 +367,41 @@ const PedidoCard = ({
   const { alert, confirm } = useAlert();
   const { usuario } = useAuthContext();
   const { withLoading } = useLoading();
+  // Usa somente telefone já presente nos dados do pedido; não consulta perfis de terceiros.
+  const telefoneCliente =
+    pedido.telefone_cliente ||
+    pedido.cliente_telefone ||
+    pedido.telefone ||
+    pedido.celular ||
+    pedido.endereco?.telefone ||
+    "";
+  const abrirWhatsApp = async () => {
+    let numero = String(telefoneCliente).replace(/\D/g, "");
+    if (numero.startsWith("00")) numero = numero.slice(2);
+    if (numero.length === 10 || numero.length === 11) numero = `55${numero}`;
+    if (!/^\d{12,13}$/.test(numero) || !numero.startsWith("55")) {
+      await alert({
+        tipo: "aviso",
+        titulo: "Telefone indisponível",
+        mensagem:
+          "Este pedido não possui um telefone brasileiro válido disponível para contato.",
+      });
+      return;
+    }
+    const autorizado = await confirm({
+      titulo: "Abrir WhatsApp?",
+      mensagem: `Deseja abrir o WhatsApp para conversar com o cliente sobre o pedido #${pedido.id}?`,
+      textoConfirmar: "Abrir WhatsApp",
+      textoCancelar: "Voltar",
+    });
+    if (!autorizado) return;
+    const mensagem = `Olá! Aqui é da HMO Importados e Acessórios. Gostaríamos de alinhar alguns detalhes do pedido #${pedido.id}, especialmente sobre frete e entrega. Podemos conversar?`;
+    window.open(
+      `https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+  };
 
   // ========================================
   // PERMISSÕES
@@ -359,19 +409,28 @@ const PedidoCard = ({
 
   const cotar = administrativo && pedido.status === "aguardando_cotacao";
 
-  const retiradaBalcao=pedido.canal_venda==="balcao" && pedido.endereco?.retirada===true;
-  const podeConfirmarRetirada=administrativo && retiradaBalcao && pedido.status==="pagamento_confirmado" && Boolean(pedido.pago_em);
-  const separar = administrativo && !retiradaBalcao && pedido.status === "pagamento_confirmado";
+  const retiradaBalcao =
+    pedido.canal_venda === "balcao" && pedido.endereco?.retirada === true;
+  const podeConfirmarRetirada =
+    administrativo &&
+    retiradaBalcao &&
+    pedido.status === "pagamento_confirmado" &&
+    Boolean(pedido.pago_em);
+  const separar =
+    administrativo &&
+    !retiradaBalcao &&
+    pedido.status === "pagamento_confirmado";
   const podeFinalizarSeparacao =
     administrativo && pedido.status === "em_separacao";
-  const podeConfirmarEntrega =
-    administrativo && pedido.status === "em_entrega";
+  const podeConfirmarEntrega = administrativo && pedido.status === "em_entrega";
 
-  const administrador = usuario?.isFuncionario === true &&
-    usuario?.permissoes?.includes("ADMIN");
+  const administrador =
+    usuario?.isFuncionario === true && usuario?.permissoes?.includes("ADMIN");
   const podeConfirmarPagamento =
-    administrativo && administrador &&
-    pedido.status === "aguardando_pagamento" && !pedido.pago_em;
+    administrativo &&
+    administrador &&
+    pedido.status === "aguardando_pagamento" &&
+    !pedido.pago_em;
   const reservaPagamentoValida =
     pedido.estoque_reservado === true &&
     !pedido.estoque_liberado_em &&
@@ -386,7 +445,8 @@ const PedidoCard = ({
     ["aguardando_cotacao", "aguardando_pagamento"].includes(pedido.status) &&
     pedido.pago_em == null;
   const podeGerenciarEntrega =
-    administrativo && !retiradaBalcao &&
+    administrativo &&
+    !retiradaBalcao &&
     ["pagamento_confirmado", "em_separacao", "em_entrega"].includes(
       pedido.status,
     );
@@ -455,7 +515,11 @@ const PedidoCard = ({
     setErroEntrega("");
     let sucesso = false;
     try {
-      await withLoading(() => atualizarEntregaPedido(pedido.id, novaPrevisao, motivoEntrega.trim()), "Atualizando previsão de entrega...");
+      await withLoading(
+        () =>
+          atualizarEntregaPedido(pedido.id, novaPrevisao, motivoEntrega.trim()),
+        "Atualizando previsão de entrega...",
+      );
       sucesso = true;
       setModalEntrega(false);
       try {
@@ -493,12 +557,22 @@ const PedidoCard = ({
   // ========================================
 
   const confirmarPagamento = async (dados) => {
-    if (!podeConfirmarPagamento || ocupado || avancoConcluido || !reservaPagamentoValida) {
-      throw new Error("Pedido indisponível para confirmação. Atualize a lista.");
+    if (
+      !podeConfirmarPagamento ||
+      ocupado ||
+      avancoConcluido ||
+      !reservaPagamentoValida
+    ) {
+      throw new Error(
+        "Pedido indisponível para confirmação. Atualize a lista.",
+      );
     }
     setOcupado(true);
     try {
-      await withLoading(() => confirmarPagamentoManual(pedido.id, dados), "Confirmando pagamento...");
+      await withLoading(
+        () => confirmarPagamentoManual(pedido.id, dados),
+        "Confirmando pagamento...",
+      );
     } catch (error) {
       console.error("Erro ao confirmar pagamento:", error);
       setOcupado(false);
@@ -518,7 +592,9 @@ const PedidoCard = ({
     await alert({
       tipo: "sucesso",
       titulo: "Pagamento confirmado",
-      mensagem: retiradaBalcao ? "Recebimento registrado. Confirme a retirada após entregar o produto." : "O recebimento foi registrado e o pedido liberado para separação.",
+      mensagem: retiradaBalcao
+        ? "Recebimento registrado. Confirme a retirada após entregar o produto."
+        : "O recebimento foi registrado e o pedido liberado para separação.",
     });
   };
 
@@ -530,15 +606,36 @@ const PedidoCard = ({
     if (!podeConfirmarRetirada || ocupado || avancoConcluido) return;
     setOcupado(true);
     try {
-      if (!await confirm({titulo:"Confirmar retirada?",mensagem:"Confirme somente após entregar o produto ao cliente.",textoConfirmar:"Confirmar retirada",textoCancelar:"Voltar"})) return;
-      const ok=await withLoading(()=>confirmarRetiradaBalcao(pedido.id),"Registrando retirada...");
-      if(ok!==true)throw new Error("Retirada não confirmada.");
+      if (
+        !(await confirm({
+          titulo: "Confirmar retirada?",
+          mensagem: "Confirme somente após entregar o produto ao cliente.",
+          textoConfirmar: "Confirmar retirada",
+          textoCancelar: "Voltar",
+        }))
+      )
+        return;
+      const ok = await withLoading(
+        () => confirmarRetiradaBalcao(pedido.id),
+        "Registrando retirada...",
+      );
+      if (ok !== true) throw new Error("Retirada não confirmada.");
       setAvancoConcluido(true);
       await onAtualizar?.();
-      await alert({tipo:"sucesso",titulo:"Retirada confirmada",mensagem:"Pedido entregue."});
-    } catch(error) {
-      await alert({tipo:"erro",titulo:"Não foi possível concluir a ação",mensagem:error.message+" Confira a lista antes de repetir."});
-    } finally {setOcupado(false);}
+      await alert({
+        tipo: "sucesso",
+        titulo: "Retirada confirmada",
+        mensagem: "Pedido entregue.",
+      });
+    } catch (error) {
+      await alert({
+        tipo: "erro",
+        titulo: "Não foi possível concluir a ação",
+        mensagem: error.message + " Confira a lista antes de repetir.",
+      });
+    } finally {
+      setOcupado(false);
+    }
   };
 
   const confirmarAvanco = async ({ dataEntrega, recebidoPor, observacao }) => {
@@ -546,16 +643,31 @@ const PedidoCard = ({
       throw new Error("Atualize a lista de pedidos antes de tentar novamente.");
     }
     const envio = modalAvanco === "envio";
-    if ((envio && !podeFinalizarSeparacao) ||
-        (!envio && (modalAvanco !== "entrega" || !podeConfirmarEntrega))) {
+    if (
+      (envio && !podeFinalizarSeparacao) ||
+      (!envio && (modalAvanco !== "entrega" || !podeConfirmarEntrega))
+    ) {
       throw new Error("Este pedido não está disponível para esta operação.");
     }
     if (!pedido.pago_em) {
-      throw new Error("O pedido não possui confirmação de pagamento registrada.");
+      throw new Error(
+        "O pedido não possui confirmação de pagamento registrada.",
+      );
     }
     setOcupado(true);
     try {
-      await withLoading(() => envio ? finalizarSeparacaoPedido(pedido.id, observacao) : confirmarEntregaPedido(pedido.id, dataEntrega, recebidoPor, observacao), envio ? "Registrando envio..." : "Confirmando entrega...");
+      await withLoading(
+        () =>
+          envio
+            ? finalizarSeparacaoPedido(pedido.id, observacao)
+            : confirmarEntregaPedido(
+                pedido.id,
+                dataEntrega,
+                recebidoPor,
+                observacao,
+              ),
+        envio ? "Registrando envio..." : "Confirmando entrega...",
+      );
     } catch (error) {
       console.error("Erro ao atualizar etapa do pedido:", error);
       setOcupado(false);
@@ -603,9 +715,15 @@ const PedidoCard = ({
           throw new Error("Informe o valor do frete.");
         }
 
-        await withLoading(() => cotarFretePedido(pedido.id, Number(frete), previsao), "Salvando cotação e reservando estoque...");
+        await withLoading(
+          () => cotarFretePedido(pedido.id, Number(frete), previsao),
+          "Salvando cotação e reservando estoque...",
+        );
       } else if (separar) {
-        await withLoading(() => confirmarSeparacaoPedido(pedido.id, previsao), "Confirmando separação...");
+        await withLoading(
+          () => confirmarSeparacaoPedido(pedido.id, previsao),
+          "Confirmando separação...",
+        );
       }
 
       await onAtualizar?.();
@@ -650,7 +768,12 @@ const PedidoCard = ({
     try {
       const operacao =
         modoModal === "cliente" ? cancelarPedidoCliente : recusarPedidoVendedor;
-      const sucesso = await withLoading(() => operacao(pedido.id, motivo, observacao.trim()), modoModal === "cliente" ? "Cancelando pedido e liberando estoque..." : "Recusando pedido...");
+      const sucesso = await withLoading(
+        () => operacao(pedido.id, motivo, observacao.trim()),
+        modoModal === "cliente"
+          ? "Cancelando pedido e liberando estoque..."
+          : "Recusando pedido...",
+      );
       if (!sucesso) throw new Error("Não foi possível concluir a operação.");
       cancelou = true;
       setModalCancelar(false);
@@ -685,7 +808,7 @@ const PedidoCard = ({
   // ========================================
 
   return (
-    <article className="bg-white border border-slate-200 rounded-xl shadow-sm p-4 space-y-3">
+    <article className="relative bg-white border border-slate-200 rounded-xl shadow-sm p-4 space-y-3">
       {/* CABEÇALHO */}
 
       <div className="flex flex-wrap justify-between items-start gap-2">
@@ -706,6 +829,20 @@ const PedidoCard = ({
         </span>
       </div>
 
+      {administrativo && pedido.canal_venda !== "balcao" && (
+        <div className="absolute top-2 right-2 z-10 sm:static sm:flex sm:justify-end">
+          <button
+            type="button"
+            onClick={abrirWhatsApp}
+            title="Conversar com o cliente pelo WhatsApp"
+            aria-label={`WhatsApp do cliente do pedido ${pedido.id}`}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-green-600 p-2 text-sm font-medium text-green-700 hover:bg-green-50 transition sm:px-3 sm:py-2"
+          >
+            <FontAwesomeIcon icon={faWhatsapp} className="text-lg" />
+            <span className="hidden sm:inline">WhatsApp</span>
+          </button>
+        </div>
+      )}
       {/* PRODUTOS */}
 
       <div className="border-t border-slate-200 pt-2 space-y-2">
@@ -734,8 +871,16 @@ const PedidoCard = ({
           <p className="font-medium">Venda de balcão · retirada no local</p>
         ) : (
           <>
-            <p>Destino: {pedido.endereco?.cidade} - {pedido.endereco?.estado} · CEP {pedido.endereco?.cep}</p>
-            {administrativo && <p>{pedido.endereco?.rua}, {pedido.endereco?.numero} · {pedido.endereco?.bairro} {pedido.endereco?.complemento}</p>}
+            <p>
+              Destino: {pedido.endereco?.cidade} - {pedido.endereco?.estado} ·
+              CEP {pedido.endereco?.cep}
+            </p>
+            {administrativo && (
+              <p>
+                {pedido.endereco?.rua}, {pedido.endereco?.numero} ·{" "}
+                {pedido.endereco?.bairro} {pedido.endereco?.complemento}
+              </p>
+            )}
           </>
         )}
 
@@ -750,7 +895,9 @@ const PedidoCard = ({
               : moeda(pedido.frete)}
         </p>
 
-        {!retiradaBalcao && <p>Previsão de entrega: {dataBR(pedido.previsao_entrega)}</p>}
+        {!retiradaBalcao && (
+          <p>Previsão de entrega: {dataBR(pedido.previsao_entrega)}</p>
+        )}
 
         <p className="text-lg font-bold text-green-700">
           Total: {moeda(pedido.total)}
@@ -760,23 +907,44 @@ const PedidoCard = ({
       {pedido.pago_em && (
         <section className="border-t border-slate-200 pt-3 text-sm space-y-1">
           <p className="font-semibold text-green-700">
-            {pedido.pagamento_origem === "simulado" ? "Registro anterior · fora do financeiro" : "Pagamento confirmado"}
+            {pedido.pagamento_origem === "simulado"
+              ? "Registro anterior · fora do financeiro"
+              : "Pagamento confirmado"}
           </p>
           <p>Registrado em: {formatarDataHora(pedido.pago_em)}</p>
           {pedido.forma_pagamento_recebida && (
-            <p>Forma de pagamento: {FORMAS_PAGAMENTO[pedido.forma_pagamento_recebida] || pedido.forma_pagamento_recebida}</p>
+            <p>
+              Forma de pagamento:{" "}
+              {FORMAS_PAGAMENTO[pedido.forma_pagamento_recebida] ||
+                pedido.forma_pagamento_recebida}
+            </p>
           )}
           {administrativo && pedido.pagamento_origem === "manual" && (
             <p>Recebimento confirmado manualmente.</p>
           )}
           {administrativo && !pedido.pagamento_origem && (
-            <p className="text-amber-700">Registro anterior sem classificação financeira.</p>
+            <p className="text-amber-700">
+              Registro anterior sem classificação financeira.
+            </p>
           )}
         </section>
       )}
 
+      {administrativo &&
+        pedido.controle_frete &&
+        !retiradaBalcao &&
+        Number(pedido.frete) > 0 && (
+          <ControleRepasseFrete
+            controle={pedido.controle_frete}
+            permitido={!ocupado}
+            onAtualizar={onAtualizar}
+          />
+        )}
+
       {/* REGISTROS DE ENVIO E ENTREGA */}
-      {(pedido.enviado_em || pedido.entregue_em || pedido.data_entrega_efetiva) && (
+      {(pedido.enviado_em ||
+        pedido.entregue_em ||
+        pedido.data_entrega_efetiva) && (
         <section className="border-t border-slate-200 pt-3 text-sm space-y-1">
           {pedido.enviado_em && (
             <p>Enviado em: {formatarDataHora(pedido.enviado_em)}</p>
@@ -789,11 +957,13 @@ const PedidoCard = ({
           {pedido.recebido_por && (
             <p className="break-words">Recebido por: {pedido.recebido_por}</p>
           )}
-          {pedido.entregue_em && (administrativo || !pedido.data_entrega_efetiva) && (
-            <p className="text-slate-500">
-              Confirmação registrada em: {formatarDataHora(pedido.entregue_em)}
-            </p>
-          )}
+          {pedido.entregue_em &&
+            (administrativo || !pedido.data_entrega_efetiva) && (
+              <p className="text-slate-500">
+                Confirmação registrada em:{" "}
+                {formatarDataHora(pedido.entregue_em)}
+              </p>
+            )}
           {administrativo && pedido.observacao_envio && (
             <p className="whitespace-pre-wrap break-words">
               Observação do envio: {pedido.observacao_envio}
@@ -880,23 +1050,37 @@ const PedidoCard = ({
               </button>
             )}
             {podeConfirmarPagamento && (
-              <button type="button" onClick={() => setModalPagamento(true)}
+              <button
+                type="button"
+                onClick={() => setModalPagamento(true)}
                 disabled={ocupado || avancoConcluido || !reservaPagamentoValida}
-                className="bg-green-700 hover:bg-green-800 rounded-lg px-4 py-2 text-sm font-medium text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+                className="bg-green-700 hover:bg-green-800 rounded-lg px-4 py-2 text-sm font-medium text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
                 Confirmar pagamento
               </button>
             )}
           </div>
           {podeConfirmarPagamento && !reservaPagamentoValida && (
             <p className="text-sm text-amber-700">
-              Reserva indisponível, expirada ou valor inválido. Atualize a lista antes de confirmar.
+              Reserva indisponível, expirada ou valor inválido. Atualize a lista
+              antes de confirmar.
             </p>
           )}
         </div>
       )}
-      {podeConfirmarRetirada && <button type="button" disabled={ocupado||avancoConcluido} onClick={confirmarRetirada}
-        className="rounded-lg bg-green-700 hover:bg-green-800 text-white px-4 py-2 text-sm font-medium disabled:opacity-50">Confirmar retirada no balcão</button>}
-      {(podeGerenciarEntrega || podeFinalizarSeparacao || podeConfirmarEntrega) && (
+      {podeConfirmarRetirada && (
+        <button
+          type="button"
+          disabled={ocupado || avancoConcluido}
+          onClick={confirmarRetirada}
+          className="rounded-lg bg-green-700 hover:bg-green-800 text-white px-4 py-2 text-sm font-medium disabled:opacity-50"
+        >
+          Confirmar retirada no balcão
+        </button>
+      )}
+      {(podeGerenciarEntrega ||
+        podeFinalizarSeparacao ||
+        podeConfirmarEntrega) && (
         <div className="flex flex-wrap gap-2">
           {podeGerenciarEntrega && (
             <button
@@ -911,11 +1095,15 @@ const PedidoCard = ({
           {(podeFinalizarSeparacao || podeConfirmarEntrega) && (
             <button
               type="button"
-              onClick={() => setModalAvanco(podeFinalizarSeparacao ? "envio" : "entrega")}
+              onClick={() =>
+                setModalAvanco(podeFinalizarSeparacao ? "envio" : "entrega")
+              }
               disabled={ocupado || avancoConcluido}
               className="bg-green-700 hover:bg-green-800 rounded-lg px-4 py-2 text-sm font-medium text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {podeFinalizarSeparacao ? "Finalizar separação" : "Confirmar entrega"}
+              {podeFinalizarSeparacao
+                ? "Finalizar separação"
+                : "Confirmar entrega"}
             </button>
           )}
         </div>

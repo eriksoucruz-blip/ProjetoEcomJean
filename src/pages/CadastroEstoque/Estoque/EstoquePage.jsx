@@ -205,8 +205,15 @@ const EstoquePage = () => {
                           "Preço de venda",
                           "Situação",
                           "Ações",
-                        ].map((n) => (
-                          <th key={n} className="p-2 whitespace-nowrap">
+                        ].map((n, index) => (
+                          <th
+                            key={n}
+                            className={`p-2 whitespace-nowrap ${
+                              index === 0
+                                ? "sticky left-0 z-20 bg-white border-r border-slate-200"
+                                : ""
+                            }`}
+                          >
                             {n}
                           </th>
                         ))}
@@ -215,9 +222,34 @@ const EstoquePage = () => {
                     <tbody className="divide-y divide-slate-200">
                       {lista.map((p) => (
                         <tr key={p.id}>
-                          <td className="p-2">
-                            <strong>{p.sku || `#${p.id}`}</strong>
-                            <p className="text-xs text-slate-500">{p.nome}</p>
+                          <td className="p-2 sticky left-0 z-10 bg-white border-r border-slate-200">
+                            <div className="flex items-center gap-3 min-w-[190px]">
+                              {p.imagem_url ? (
+                                <img
+                                  src={p.imagem_url}
+                                  alt={`Capa de ${p.nome}`}
+                                  loading="lazy"
+                                  className="h-12 w-12 shrink-0 rounded-lg border border-slate-200 bg-white object-cover"
+                                  onError={(evento) => {
+                                    evento.currentTarget.style.display = "none";
+                                  }}
+                                />
+                              ) : (
+                                <div
+                                  aria-label="Sem imagem"
+                                  title="Sem imagem"
+                                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-xs text-slate-500"
+                                >
+                                  IMG
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <strong>{p.sku || `#${p.id}`}</strong>
+                                <p className="text-xs text-slate-500">
+                                  {p.nome}
+                                </p>
+                              </div>
+                            </div>
                           </td>
                           <td
                             className={`p-2 font-medium ${Number(p.disponivel) <= 3 ? "text-amber-700" : ""}`}

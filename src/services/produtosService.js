@@ -135,7 +135,9 @@ export const cadastrarProduto = async (dados) => {
   // 2. DEFINIR O MODO DE IMAGENS
   // ---------------------------------------------------
 
-  const imagensCompartilhadas = familia.imagens_compartilhadas === true;
+  const imagensCompartilhadas =
+    familia.tipo_agrupamento !== "generica" &&
+    familia.imagens_compartilhadas === true;
 
   // Valida a capa compartilhada
   if (imagensCompartilhadas && !familia.image) {
@@ -338,7 +340,9 @@ export const listarProdutos = async (
     const produto = item.produto;
     const familia = item.familia;
 
-    const imagensCompartilhadas = familia?.imagens_compartilhadas === true;
+    const imagensCompartilhadas =
+      familia?.tipo_agrupamento !== "generica" &&
+      familia?.imagens_compartilhadas === true;
 
     const caminhoCapa = imagensCompartilhadas ? familia.image : produto.image;
 
@@ -346,7 +350,10 @@ export const listarProdutos = async (
       ? familia.images || []
       : produto.images || [];
 
-    const exibicaoVitrine = familia?.exibicao_vitrine || "individual";
+    const exibicaoVitrine =
+      familia?.tipo_agrupamento === "generica"
+        ? "individual"
+        : familia?.exibicao_vitrine || "individual";
 
     return {
       ...produto,
@@ -374,6 +381,8 @@ export const buscarProdutoPorId = async (id) => {
       familia:familias_produtos!familia_id (
           id,
           nome,
+          tipo_agrupamento,
+          tipo_agrupamento,
           brand,
           category,
           tipo,
@@ -396,11 +405,13 @@ export const buscarProdutoPorId = async (id) => {
 
   if (error) throw error;
 
-  if (!produto) return null;
+  if (!produto || !produto.familia?.ativo) return null;
 
   const familia = produto.familia;
 
-  const imagensCompartilhadas = familia?.imagens_compartilhadas === true;
+  const imagensCompartilhadas =
+    familia?.tipo_agrupamento !== "generica" &&
+    familia?.imagens_compartilhadas === true;
 
   const obterUrl = (caminho) => {
     if (!caminho) return null;
@@ -430,6 +441,13 @@ export const buscarProdutoPorId = async (id) => {
 // CONSULTAR VARIAÇÕES DE UMA FAMÍLIA
 export const buscarVariacoesFamilia = async (familiaId) => {
   if (!familiaId) return [];
+  const { data: familia, error: erroFamilia } = await supabase
+    .from("familias_produtos")
+    .select("tipo_agrupamento,ativo")
+    .eq("id", familiaId)
+    .maybeSingle();
+  if (erroFamilia) throw erroFamilia;
+  if (!familia?.ativo || familia.tipo_agrupamento === "generica") return [];
   const { data, error } = await supabase
     .from("produtos")
     .select("id, sku, name, atributos_valores, price, stock, active")

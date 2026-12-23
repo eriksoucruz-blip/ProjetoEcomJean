@@ -18,6 +18,8 @@ import {
 
 const estadoInicial = {
   nome: "",
+  tipo_agrupamento: "variacoes",
+  exibicao_vitrine: "individual",
   brand: "",
   category: "",
   imagens_compartilhadas: false,
@@ -33,6 +35,7 @@ const estadoInicial = {
 const FamilyForm = ({ onSuccess, onCancel }) => {
   const [familia, setFamilia] = useState(estadoInicial);
   const [salvando, setSalvando] = useState(false);
+  const generica = familia.tipo_agrupamento === "generica";
   const [categorias, setCategorias] = useState([]);
   const [tipos, setTipos] = useState([]);
   const [carregandoCategorias, setCarregandoCategorias] = useState(true);
@@ -164,6 +167,24 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
 
   const removerImagem = (index) => {
     setImagensExtras((anterior) => anterior.filter((_, i) => i !== index));
+  };
+  const alterarFinalidade = (tipo) => {
+    setFamilia((anterior) => ({
+      ...anterior,
+      tipo_agrupamento: tipo,
+      ...(tipo === "generica"
+        ? {
+            exibicao_vitrine: "individual",
+            imagens_compartilhadas: false,
+          }
+        : {}),
+    }));
+    if (tipo === "generica") {
+      setImagemCapa(null);
+      setImagensExtras([]);
+      if (inputCapaRef.current) inputCapaRef.current.value = "";
+      if (inputExtrasRef.current) inputExtrasRef.current.value = "";
+    }
   };
   // ATUALIZAR CAMPOS
   const atualizarCampo = (e) => {
@@ -386,6 +407,48 @@ const FamilyForm = ({ onSuccess, onCancel }) => {
 
       {/* CONFIGURAÇÕES */}
 
+      {/* FINALIDADE DA FAMÍLIA */}
+      <section className="bg-stone-100 rounded-xl shadow-md p-6 space-y-4">
+        <h2 className="text-xl font-bold">Finalidade da família</h2>
+        <p className="text-sm text-slate-500">
+          Defina se os produtos serão relacionados como variações ou apenas
+          organizados sob uma classificação comum.
+        </p>
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input
+            type="radio"
+            name="tipo_agrupamento"
+            value="variacoes"
+            checked={!generica}
+            onChange={() => alterarFinalidade("variacoes")}
+            className="mt-1 w-5 h-5 accent-blue-600"
+          />
+          <span>
+            <strong className="block">Produtos relacionados (variações)</strong>
+            <small className="text-slate-500">
+              Ex.: Classic 40 preto e marrom. Permite alternar entre SKUs da
+              mesma família.
+            </small>
+          </span>
+        </label>
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input
+            type="radio"
+            name="tipo_agrupamento"
+            value="generica"
+            checked={generica}
+            onChange={() => alterarFinalidade("generica")}
+            className="mt-1 w-5 h-5 accent-blue-600"
+          />
+          <span>
+            <strong className="block">Produtos independentes (genérica)</strong>
+            <small className="text-slate-500">
+              Ex.: Relógios Analógicos. Cada SKU terá seu próprio card, nome e
+              imagens, sem seleção de variações.
+            </small>
+          </span>
+        </label>
+      </section>
       {/* CONFIGURAÇÕES DE VARIAÇÃO */}
 
       <section className="bg-stone-100 rounded-xl shadow-md p-6">

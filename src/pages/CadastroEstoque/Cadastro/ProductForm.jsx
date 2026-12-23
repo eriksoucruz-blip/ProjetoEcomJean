@@ -134,7 +134,7 @@ const ProductForm = ({ onSave }) => {
 
     setProduto((anterior) => ({
       ...anterior,
-      name: familia?.nome || "",
+      name: familia?.tipo_agrupamento === "generica" ? "" : familia?.nome || "",
       atributos_valores: {},
     }));
 
@@ -224,7 +224,9 @@ const ProductForm = ({ onSave }) => {
       return;
     }
 
-    const imagensCompartilhadas = familiaSelecionada.imagens_compartilhadas;
+    const imagensCompartilhadas =
+      familiaSelecionada.tipo_agrupamento !== "generica" &&
+      familiaSelecionada.imagens_compartilhadas;
 
     // Validação da capa
     if (!imagensCompartilhadas && !imagemCapa) {
@@ -409,7 +411,9 @@ const ProductForm = ({ onSave }) => {
                   className="w-full rounded-lg border border-slate-500 bg-[#292929] px-3 py-2 text-white focus:ring-2 focus:ring-amber-500"
                 />
                 <p className="text-xs text-slate-300 mt-2">
-                  Nome preenchido automaticamente pela família.
+                  {familiaSelecionada.tipo_agrupamento === "generica"
+                    ? "Informe o nome individual deste produto."
+                    : "Nome preenchido automaticamente pela família."}
                 </p>
               </div>
             </div>

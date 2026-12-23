@@ -18,7 +18,12 @@ const ProductVariantSelector = ({ product }) => {
     let ativo = true;
     setVariacoes([]);
     setErro("");
-    if (!product.familia_id || !familia) return;
+    if (
+      !product.familia_id ||
+      !familia ||
+      familia.tipo_agrupamento === "generica"
+    )
+      return;
     setCarregando(true);
     Promise.all([
       buscarVariacoesFamilia(product.familia_id),
@@ -46,9 +51,10 @@ const ProductVariantSelector = ({ product }) => {
     return () => {
       ativo = false;
     };
-  }, [product.familia_id, familia?.id, chave]);
+  }, [product.familia_id, familia?.id, familia?.tipo_agrupamento, chave]);
 
-  if (!familia || !slugs.length) return null;
+  if (!familia || familia.tipo_agrupamento === "generica" || !slugs.length)
+    return null;
   const valoresProduto = product.atributos_valores || {};
   const selecionar = (slug, valor) => {
     const candidatos = variacoes.filter(
