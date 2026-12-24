@@ -232,7 +232,6 @@ const ProductFilters = () => {
         top-[var(--altura-cabecalho,80px)]
         z-40
         bg-stone-100
-        rounded-xl
         shadow-md
         border border-slate-200
         p-3 sm:p-4

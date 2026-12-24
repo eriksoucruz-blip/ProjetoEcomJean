@@ -162,6 +162,7 @@ export const cadastrarProduto = async (dados) => {
   const dadosProduto = {
     ...produto,
     stock: 0,
+    destaque: produto.destaque === true,
     preco_pix:
       produto.preco_pix == null || produto.preco_pix === ""
         ? null
@@ -507,4 +508,23 @@ export const buscarProdutosCarrinho = async (ids) => {
       image: obterUrl(caminhoCapa),
     };
   });
+};
+
+// =====================================================
+// LOCALIZAR PRODUTO DUPLICADO
+// =====================================================
+export const buscarProdutoDuplicado = async (dadosProduto) => {
+  const { data, error } = await supabase.rpc("buscar_produto_duplicado", {
+    p_brand: dadosProduto.brand ?? null,
+    p_name: dadosProduto.name ?? null,
+    p_gender: dadosProduto.gender ?? null,
+    p_category: dadosProduto.category ?? null,
+    p_familia_id: dadosProduto.familia_id ?? null,
+    p_categoria_id: dadosProduto.categoria_id ?? null,
+    p_atributos_valores: dadosProduto.atributos_valores ?? {},
+  });
+
+  if (error) throw error;
+
+  return data?.[0] ?? null;
 };

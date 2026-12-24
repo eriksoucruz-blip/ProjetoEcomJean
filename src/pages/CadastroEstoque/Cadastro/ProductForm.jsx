@@ -22,6 +22,7 @@ const estadoInicial = {
   gender: "Unissex",
   atributos_valores: {},
   active: true,
+  destaque: false,
 };
 
 const ProductForm = ({ onSave }) => {
@@ -568,6 +569,16 @@ const ProductForm = ({ onSave }) => {
                 className="w-5 h-5 accent-green-600"
               />
               Produto ativo
+            </label>
+            <label className="mt-3 flex items-center gap-3 font-medium">
+              <input
+                type="checkbox"
+                name="destaque"
+                checked={produto.destaque}
+                onChange={atualizarCampo}
+                className="w-5 h-5 accent-amber-500"
+              />
+              Produto em destaque na vitrine
             </label>
           </section>
 

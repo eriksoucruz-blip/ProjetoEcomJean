@@ -1,23 +1,16 @@
-import { useState } from "react";
-
 import ProductForm from "./ProductForm";
-
-import { cadastrarProduto } from "../../../services/produtosService";
-
+import {
+  cadastrarProduto,
+  buscarProdutoDuplicado,
+} from "../../../services/produtosService";
 import { useLoading } from "../../../contexts/LoadingContext";
-
 import { useAlert } from "../../../contexts/AlertContext";
 
 const CadastroPage = () => {
   const { showLoading, hideLoading } = useLoading();
-
   const { alert, confirm } = useAlert();
 
-  const [mensagem, setMensagem] = useState(null);
-
-  // Salvar produto
   const salvarProduto = async (dadosProduto) => {
-    // Confirma antes de cadastrar
     const confirmado = await confirm({
       titulo: "Confirmar cadastro",
       mensagem: `Deseja cadastrar o produto "${dadosProduto.name}"?`,
@@ -25,39 +18,60 @@ const CadastroPage = () => {
       textoCancelar: "Não",
     });
 
-    if (!confirmado) {
-      return false;
-    }
+    if (!confirmado) return false;
 
     showLoading("Cadastrando produto e enviando imagens...");
+    let produto = null;
+    let erroCadastro = null;
 
     try {
-      const produto = await cadastrarProduto(dadosProduto);
-
+      produto = await cadastrarProduto(dadosProduto);
+    } catch (error) {
+      console.error("Erro ao cadastrar produto:", error);
+      erroCadastro = error;
+    } finally {
       hideLoading();
+    }
 
-      // Mostra a confirmação de sucesso
+    if (erroCadastro) {
+      const mensagemTecnica = String(erroCadastro.message ?? "");
+      const produtoDuplicado =
+        String(erroCadastro.code ?? "") === "23505" &&
+        mensagemTecnica.includes("ux_produtos_identidade_global");
+
+      let skuExistente = null;
+      if (produtoDuplicado) {
+        try {
+          const existente = await buscarProdutoDuplicado(dadosProduto);
+          skuExistente = existente?.sku ?? null;
+        } catch (erroConsulta) {
+          console.error(
+            "Não foi possível localizar o SKU duplicado:",
+            erroConsulta,
+          );
+        }
+      }
+
       await alert({
-        tipo: "sucesso",
-        titulo: "Cadastro realizado!",
-        mensagem: `O produto ${produto.sku} foi cadastrado com sucesso.`,
+        tipo: produtoDuplicado ? "aviso" : "erro",
+        titulo: produtoDuplicado ? "Produto já cadastrado" : "Erro no cadastro",
+        mensagem: produtoDuplicado
+          ? `Este produto já está cadastrado com as mesmas características.${
+              skuExistente ? `\n\nCódigo existente: ${skuExistente}` : ""
+            }\n\nVerifique o cadastro existente antes de continuar.`
+          : mensagemTecnica || "Não foi possível cadastrar o produto.",
         textoBotao: "OK",
       });
-
-      return true;
-    } catch (error) {
-      console.error(error);
-
-      hideLoading();
-
-      await alert({
-        tipo: "erro",
-        titulo: "Erro no cadastro",
-        mensagem: error.message || "Não foi possível cadastrar o produto.",
-      });
-
       return false;
     }
+
+    await alert({
+      tipo: "sucesso",
+      titulo: "Cadastro realizado!",
+      mensagem: `O produto ${produto.sku} foi cadastrado com sucesso.`,
+      textoBotao: "OK",
+    });
+    return true;
   };
 
   return (
@@ -66,20 +80,6 @@ const CadastroPage = () => {
         <h1 className="text-3xl font-bold text-slate-900 mb-6">
           Cadastro de Produtos
         </h1>
-
-        {mensagem && (
-          <div
-            role="alert"
-            className={`mb-6 p-4 rounded-lg ${
-              mensagem.tipo === "sucesso"
-                ? "bg-green-100 text-green-700"
-                : "bg-red-100 text-red-700"
-            }`}
-          >
-            {mensagem.texto}
-          </div>
-        )}
-
         <ProductForm onSave={salvarProduto} />
       </div>
     </main>

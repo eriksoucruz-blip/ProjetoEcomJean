@@ -18,10 +18,14 @@ const campos = [
   "preco_pix",
   "gender",
   "active",
+  "destaque",
 ];
 const montarDados = (p) => ({
   ...Object.fromEntries(
-    campos.map((k) => [k, k === "active" ? p[k] === true : String(p[k] ?? "")]),
+    campos.map((k) => [
+      k,
+      k === "active" || k === "destaque" ? p[k] === true : String(p[k] ?? ""),
+    ]),
   ),
   atributos_valores: { ...(p.atributos_valores || {}) },
 });
@@ -388,6 +392,15 @@ const EditarProdutoPage = () => {
               onChange={mudar}
             />{" "}
             Produto ativo na loja
+          </label>
+          <label className="flex gap-2 items-center">
+            <input
+              type="checkbox"
+              name="destaque"
+              checked={dados.destaque}
+              onChange={mudar}
+            />
+            Produto em destaque na vitrine
           </label>
         </fieldset>
         <fieldset

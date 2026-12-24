@@ -8,6 +8,7 @@ import {
   faCalendarXmark,
   faGear,
   faLayerGroup,
+  faShop,
 } from "@fortawesome/free-solid-svg-icons";
 
 // COMPONENTES ADMINISTRATIVOS
@@ -42,6 +43,12 @@ const abas = [
     tituloCurto: "Bloqueios",
     icone: faCalendarXmark,
   },
+  {
+    id: "loja",
+    titulo: "Minha loja",
+    tituloCurto: "Loja",
+    icone: faShop,
+  },
 ];
 
 const ConfiguracoesPage = () => {
@@ -62,6 +69,9 @@ const ConfiguracoesPage = () => {
 
       case "bloqueios":
         return <RegrasEntrega />;
+
+      case "loja":
+        return <>Em produção</>;
 
       default:
         return <CidadesEntrega />;
@@ -100,7 +110,7 @@ const ConfiguracoesPage = () => {
           aria-label="Configurações administrativas"
           className="bg-white border border-slate-200 rounded-xl p-2 shadow-sm"
         >
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-5 gap-2">
             {abas.map((aba) => {
               const selecionada = abaAtiva === aba.id;
 

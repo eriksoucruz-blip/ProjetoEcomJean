@@ -24,7 +24,8 @@ ARQUIVO: package.json
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",
-    "recharts": "^3.11.3"
+    "recharts": "^3.11.3",
+    "write-excel-file": "^4.1.23"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",
@@ -2370,6 +2371,225 @@ export default ConfirmacaoPagamentoModal;
 
 
 ======================================================================
+ARQUIVO: src\components\ControleRepasseFrete.jsx
+======================================================================
+
+import { useEffect, useRef, useState } from "react";
+import { useLoading } from "../contexts/LoadingContext";
+import { criarRequisicaoDespesa, dataLocal, FORMAS_PAGAMENTO } from "../services/financeiroService";
+import { confirmarRepasseFrete } from "../services/freteFinanceiroService";
+
+const moeda = (valor) =>
+  Number(valor || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const dataBR = (valor) => valor ? String(valor).slice(0, 10).split("-").reverse().join("/") : "—";
+
+const ControleRepasseFrete = ({ controle, onAtualizar, permitido = true }) => {
+  const { withLoading } = useLoading();
+  const [aberto, setAberto] = useState(false);
+  const [processando, setProcessando] = useState(false);
+  const [salvo, setSalvo] = useState(false);
+  const [erro, setErro] = useState("");
+  const [dados, setDados] = useState(null);
+  const requisicaoRef = useRef(null);
+  const bloqueioRef = useRef(false);
+
+  const pendente = Number(controle.pendente);
+  const cobrado = Number(controle.valor_cobrado);
+  const historico = Array.isArray(controle.historico) ? controle.historico : [];
+  const concluido = ["repassado", "custo_lancado"].includes(controle.status);
+  const dataMinima = controle.ultimo_pagamento || controle.data_recebimento;
+
+  // Um repasse parcial confirmado permite abrir um novo formulário com o saldo atualizado.
+  useEffect(() => {
+    setSalvo(false);
+  }, [controle.valor_pago]);
+
+  const abrir = () => {
+    if (!permitido || concluido || salvo || bloqueioRef.current) return;
+    requisicaoRef.current = criarRequisicaoDespesa();
+    setDados({
+      data: dataLocal(),
+      valor: pendente > 0 ? pendente.toFixed(2) : "",
+      transportadora: "",
+      formaPagamento: "pix",
+      referencia: "",
+      observacao: "",
+      verificado: false,
+    });
+    setErro("");
+    setAberto(true);
+  };
+
+  const alterar = (campo, valor) => {
+    setDados((anterior) => ({ ...anterior, [campo]: valor }));
+    setErro("");
+  };
+
+  const salvar = async (event) => {
+    event.preventDefault();
+    if (!permitido || concluido || bloqueioRef.current || salvo) return;
+    const valor = Number(dados.valor);
+    if (!Number.isFinite(valor) || valor <= 0 || valor > 999999999999.99
+      || !/^\d+(\.\d{1,2})?$/.test(String(dados.valor))
+      || !dados.data || dados.data < dataMinima || dados.data > dataLocal()
+      || dados.transportadora.trim().length < 2 || !dados.referencia.trim()
+      || !dados.verificado) {
+      setErro("Confira todos os campos e confirme o comprovante.");
+      return;
+    }
+
+    bloqueioRef.current = true;
+    setProcessando(true);
+    setErro("");
+    try {
+      await withLoading(
+        () => confirmarRepasseFrete(controle.pedido_id, requisicaoRef.current, { ...dados, valor }),
+        "Registrando pagamento do frete...",
+      );
+      setSalvo(true);
+      setAberto(false);
+      try {
+        await onAtualizar?.();
+      } catch {
+        setErro("Repasse registrado. Atualize a tela para consultar o novo saldo.");
+      }
+    } catch (error) {
+      setErro(error.message || "Não foi possível confirmar o repasse.");
+    } finally {
+      bloqueioRef.current = false;
+      setProcessando(false);
+    }
+  };
+
+  const status = {
+    pendente: "Aguardando repasse",
+    diferenca_pendente: "Saldo a conciliar / repassar",
+    repassado: "Repasse concluído",
+    sem_custo: "Frete grátis (sem desembolso registrado)",
+    custo_lancado: "Custo de entrega registrado",
+  }[controle.status] || "Consultar";
+
+  const valorDigitado = Number(dados?.valor || 0);
+  const restante = Math.max(0, Math.round((pendente - valorDigitado) * 100) / 100);
+  const custoAdicional = Math.max(0, Math.round((valorDigitado - pendente) * 100) / 100);
+
+  return (
+    <section className="border border-slate-200 rounded-lg p-3 space-y-3 text-sm">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="font-semibold">Controle do frete · Pedido #{controle.pedido_id}</p>
+          <p className={concluido ? "text-green-700" : "text-amber-700"}>{status}</p>
+        </div>
+        {pendente > 0 && <span className="font-semibold text-amber-700">{moeda(pendente)} em aberto</span>}
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <div><p className="text-slate-500">Cobrado do cliente</p><strong>{moeda(cobrado)}</strong></div>
+        <div><p className="text-slate-500">Pago à transportadora</p><strong>{moeda(controle.valor_pago)}</strong></div>
+        <div><p className="text-slate-500">Custo da HMO</p><strong>{moeda(controle.valor_despesa)}</strong></div>
+      </div>
+
+      {historico.length > 0 && (
+        <details>
+          <summary className="cursor-pointer font-medium">Histórico de pagamentos ({historico.length})</summary>
+          <div className="mt-2 divide-y divide-slate-200">
+            {historico.map((item) => (
+              <div key={item.id} className="py-2">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <span>{dataBR(item.data)} · {item.transportadora}</span>
+                  <strong>{moeda(item.valor)}</strong>
+                </div>
+                <p className="text-slate-500 break-words">
+                  {FORMAS_PAGAMENTO[item.forma_pagamento] || item.forma_pagamento} · Ref.: {item.referencia}
+                </p>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+
+      {!aberto && !concluido && (
+        <button type="button" onClick={abrir} disabled={!permitido || salvo}
+          className="border border-amber-500 text-amber-700 rounded-lg px-4 py-2 font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+          {salvo ? "Registrado · atualizando..." : cobrado === 0 ? "Registrar custo de entrega" : "Confirmar repasse do frete"}
+        </button>
+      )}
+      {aberto && dados && (
+        <form onSubmit={salvar} className="space-y-3 border-t border-slate-200 pt-3">
+          <p className="font-semibold">Registrar pagamento efetuado</p>
+          <fieldset disabled={processando} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block">
+              Data do pagamento *
+              <input type="date" required min={dataMinima} max={dataLocal()} value={dados.data}
+                onChange={(e) => alterar("data",e.target.value)}
+                className="block w-full mt-1 rounded-lg border border-slate-300 bg-white p-2" />
+            </label>
+            <label className="block">
+              Valor pago (R$) *
+              <input type="number" required min="0.01" step="0.01" max="999999999999.99" value={dados.valor}
+                onChange={(e) => alterar("valor",e.target.value)}
+                className="block w-full mt-1 rounded-lg border border-slate-300 bg-white p-2" />
+            </label>
+            <label className="block">
+              Transportadora / prestador *
+              <input required minLength={2} maxLength={150} value={dados.transportadora}
+                onChange={(e) => alterar("transportadora",e.target.value)}
+                className="block w-full mt-1 rounded-lg border border-slate-300 bg-white p-2" />
+            </label>
+            <label className="block">
+              Forma de pagamento *
+              <select value={dados.formaPagamento} onChange={(e) => alterar("formaPagamento",e.target.value)}
+                className="block w-full mt-1 rounded-lg border border-slate-300 bg-white p-2">
+                {Object.entries(FORMAS_PAGAMENTO).map(([codigo,nome]) => (
+                  <option key={codigo} value={codigo}>{nome}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block sm:col-span-2">
+              Referência do comprovante *
+              <input required maxLength={150} value={dados.referencia}
+                onChange={(e) => alterar("referencia",e.target.value)}
+                className="block w-full mt-1 rounded-lg border border-slate-300 bg-white p-2" />
+            </label>
+            <label className="block sm:col-span-2">
+              Observação
+              <textarea rows={2} maxLength={500} value={dados.observacao}
+                onChange={(e) => alterar("observacao",e.target.value)}
+                className="block w-full mt-1 rounded-lg border border-slate-300 bg-white p-2" />
+            </label>
+            <label className="flex gap-2 items-start sm:col-span-2">
+              <input type="checkbox" required checked={dados.verificado}
+                onChange={(e) => alterar("verificado",e.target.checked)} className="mt-1" />
+              <span>Conferi o pagamento efetuado e confirmo que esse valor ainda não foi lançado como despesa.</span>
+            </label>
+          </fieldset>
+
+          {valorDigitado > 0 && (
+            <div className="rounded-lg bg-slate-100 p-3 space-y-1">
+              <p>Repasse de terceiros: <strong>{moeda(Math.min(pendente, valorDigitado))}</strong></p>
+              <p>Custo adicional da HMO: <strong>{moeda(custoAdicional)}</strong></p>
+              <p>Saldo que continuará em aberto: <strong>{moeda(restante)}</strong></p>
+            </div>
+          )}
+          <div className="flex justify-end gap-2 flex-wrap">
+            <button type="button" disabled={processando} onClick={() => setAberto(false)}
+              className="border border-slate-300 rounded-lg px-4 py-2 cursor-pointer disabled:opacity-50">Voltar</button>
+            <button type="submit" disabled={processando || !permitido}
+              className="bg-green-700 text-white hover:bg-green-800 rounded-lg px-4 py-2 font-semibold cursor-pointer disabled:opacity-50">
+              {processando ? "Registrando..." : "Confirmar pagamento"}
+            </button>
+          </div>
+        </form>
+      )}
+      {erro && <p role="alert" className="text-red-600">{erro}</p>}
+    </section>
+  );
+};
+
+export default ControleRepasseFrete;
+
+
+======================================================================
 ARQUIVO: src\components\Entrega\ResultadoFrete.jsx
 ======================================================================
 
@@ -2578,7 +2798,6 @@ export default InfiniteScrollTrigger;
 ARQUIVO: src\components\ListaPedidos.jsx
 ======================================================================
 
-
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useLoading } from "../contexts/LoadingContext";
@@ -2587,6 +2806,7 @@ import { useAuthContext } from "../contexts/AuthContext";
 import { listarPedidos, STATUS_PEDIDO } from "../services/pedidosService";
 
 import PedidoCard from "./PedidoCard";
+import { listarRepassesFretePedidos } from "../services/freteFinanceiroService";
 
 const ListaPedidos = ({ administrativo = false }) => {
   const { usuario, loadingAuth } = useAuthContext();
@@ -2602,6 +2822,7 @@ const ListaPedidos = ({ administrativo = false }) => {
   });
 
   const [filtro, setFiltro] = useState("todos");
+  const [erroRepasses, setErroRepasses] = useState("");
 
   const versao = useRef(0);
 
@@ -2622,9 +2843,25 @@ const ListaPedidos = ({ administrativo = false }) => {
     }));
 
     try {
-      const pedidos = await withLoading(() => listarPedidos(administrativo ? null : id), "Consultando pedidos...");
+      const { pedidos, falhaRepasses } = await withLoading(async () => {
+        const lista = await listarPedidos(administrativo ? null : id);
+        if (!administrativo || !lista.length) return { pedidos: lista, falhaRepasses: "" };
+        try {
+          const repasses = await listarRepassesFretePedidos(lista.map((p) => p.id));
+          const porPedido = new Map(repasses.map((r) => [String(r.pedido_id), r]));
+          return {
+            pedidos: lista.map((p) => ({ ...p, controle_frete: porPedido.get(String(p.id)) || null })),
+            falhaRepasses: "",
+          };
+        } catch (error) {
+          // Não interromper as demais operações de venda se o controle de repasse falhar.
+          console.error("Erro ao consultar repasses:", error);
+          return { pedidos: lista, falhaRepasses: "Controle de fretes indisponível. Atualize antes de registrar repasses." };
+        }
+      }, "Consultando pedidos...");
 
       if (v === versao.current) {
+        setErroRepasses(falhaRepasses);
         setEstado({
           id,
           pedidos,
@@ -2675,9 +2912,11 @@ const ListaPedidos = ({ administrativo = false }) => {
 
   const pedidos = estado.id === id ? estado.pedidos : [];
 
-  const lista = pedidos.filter(
-    (pedido) => filtro === "todos" || pedido.status === filtro,
-  );
+  const lista = pedidos.filter((pedido) => {
+    if (filtro === "frete_pendente" && administrativo)
+      return Number(pedido.controle_frete?.pendente || 0) > 0;
+    return filtro === "todos" || pedido.status === filtro;
+  });
 
   const carregando = loadingAuth || estado.id !== id || estado.carregando;
 
@@ -2756,6 +2995,7 @@ const ListaPedidos = ({ administrativo = false }) => {
             className="block border border-slate-300 rounded-lg p-2 mt-1 w-full sm:w-auto"
           >
             <option value="todos">Todos</option>
+            {administrativo && <option value="frete_pendente">Frete a repassar</option>}
 
             {Object.entries(STATUS_PEDIDO).map(([codigo, descricao]) => (
               <option value={codigo} key={codigo}>
@@ -2771,6 +3011,10 @@ const ListaPedidos = ({ administrativo = false }) => {
           <p role="alert" className="text-red-600">
             {estado.erro}
           </p>
+        )}
+
+        {administrativo && erroRepasses && estado.id === id && (
+          <p role="alert" className="text-amber-700 text-sm">{erroRepasses}</p>
         )}
 
         {/* CARREGAMENTO */}
@@ -2876,6 +3120,7 @@ import { useAlert } from "../contexts/AlertContext";
 import { useAuthContext } from "../contexts/AuthContext";
 import { FORMAS_PAGAMENTO } from "../services/financeiroService";
 import ConfirmacaoPagamentoModal from "./ConfirmacaoPagamentoModal";
+import ControleRepasseFrete from "./ControleRepasseFrete";
 import { useLoading } from "../contexts/LoadingContext";
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -3786,6 +4031,17 @@ const PedidoCard = ({
           )}
         </section>
       )}
+
+      {administrativo &&
+        pedido.controle_frete &&
+        !retiradaBalcao &&
+        Number(pedido.frete) > 0 && (
+          <ControleRepasseFrete
+            controle={pedido.controle_frete}
+            permitido={!ocupado}
+            onAtualizar={onAtualizar}
+          />
+        )}
 
       {/* REGISTROS DE ENVIO E ENTREGA */}
       {(pedido.enviado_em ||
@@ -5418,26 +5674,19 @@ ReactDom.createRoot(document.getElementById("root")).render(
 ARQUIVO: src\pages\CadastroEstoque\Cadastro\CadatroPage.jsx
 ======================================================================
 
-import { useState } from "react";
-
 import ProductForm from "./ProductForm";
-
-import { cadastrarProduto } from "../../../services/produtosService";
-
+import {
+  cadastrarProduto,
+  buscarProdutoDuplicado,
+} from "../../../services/produtosService";
 import { useLoading } from "../../../contexts/LoadingContext";
-
 import { useAlert } from "../../../contexts/AlertContext";
 
 const CadastroPage = () => {
   const { showLoading, hideLoading } = useLoading();
-
   const { alert, confirm } = useAlert();
 
-  const [mensagem, setMensagem] = useState(null);
-
-  // Salvar produto
   const salvarProduto = async (dadosProduto) => {
-    // Confirma antes de cadastrar
     const confirmado = await confirm({
       titulo: "Confirmar cadastro",
       mensagem: `Deseja cadastrar o produto "${dadosProduto.name}"?`,
@@ -5445,39 +5694,60 @@ const CadastroPage = () => {
       textoCancelar: "Não",
     });
 
-    if (!confirmado) {
-      return false;
-    }
+    if (!confirmado) return false;
 
     showLoading("Cadastrando produto e enviando imagens...");
+    let produto = null;
+    let erroCadastro = null;
 
     try {
-      const produto = await cadastrarProduto(dadosProduto);
-
+      produto = await cadastrarProduto(dadosProduto);
+    } catch (error) {
+      console.error("Erro ao cadastrar produto:", error);
+      erroCadastro = error;
+    } finally {
       hideLoading();
+    }
 
-      // Mostra a confirmação de sucesso
+    if (erroCadastro) {
+      const mensagemTecnica = String(erroCadastro.message ?? "");
+      const produtoDuplicado =
+        String(erroCadastro.code ?? "") === "23505" &&
+        mensagemTecnica.includes("ux_produtos_identidade_global");
+
+      let skuExistente = null;
+      if (produtoDuplicado) {
+        try {
+          const existente = await buscarProdutoDuplicado(dadosProduto);
+          skuExistente = existente?.sku ?? null;
+        } catch (erroConsulta) {
+          console.error(
+            "Não foi possível localizar o SKU duplicado:",
+            erroConsulta,
+          );
+        }
+      }
+
       await alert({
-        tipo: "sucesso",
-        titulo: "Cadastro realizado!",
-        mensagem: `O produto ${produto.sku} foi cadastrado com sucesso.`,
+        tipo: produtoDuplicado ? "aviso" : "erro",
+        titulo: produtoDuplicado ? "Produto já cadastrado" : "Erro no cadastro",
+        mensagem: produtoDuplicado
+          ? `Este produto já está cadastrado com as mesmas características.${
+              skuExistente ? `\n\nCódigo existente: ${skuExistente}` : ""
+            }\n\nVerifique o cadastro existente antes de continuar.`
+          : mensagemTecnica || "Não foi possível cadastrar o produto.",
         textoBotao: "OK",
       });
-
-      return true;
-    } catch (error) {
-      console.error(error);
-
-      hideLoading();
-
-      await alert({
-        tipo: "erro",
-        titulo: "Erro no cadastro",
-        mensagem: error.message || "Não foi possível cadastrar o produto.",
-      });
-
       return false;
     }
+
+    await alert({
+      tipo: "sucesso",
+      titulo: "Cadastro realizado!",
+      mensagem: `O produto ${produto.sku} foi cadastrado com sucesso.`,
+      textoBotao: "OK",
+    });
+    return true;
   };
 
   return (
@@ -5486,20 +5756,6 @@ const CadastroPage = () => {
         <h1 className="text-3xl font-bold text-slate-900 mb-6">
           Cadastro de Produtos
         </h1>
-
-        {mensagem && (
-          <div
-            role="alert"
-            className={`mb-6 p-4 rounded-lg ${
-              mensagem.tipo === "sucesso"
-                ? "bg-green-100 text-green-700"
-                : "bg-red-100 text-red-700"
-            }`}
-          >
-            {mensagem.texto}
-          </div>
-        )}
-
         <ProductForm onSave={salvarProduto} />
       </div>
     </main>
@@ -5533,10 +5789,14 @@ const campos = [
   "preco_pix",
   "gender",
   "active",
+  "destaque",
 ];
 const montarDados = (p) => ({
   ...Object.fromEntries(
-    campos.map((k) => [k, k === "active" ? p[k] === true : String(p[k] ?? "")]),
+    campos.map((k) => [
+      k,
+      k === "active" || k === "destaque" ? p[k] === true : String(p[k] ?? ""),
+    ]),
   ),
   atributos_valores: { ...(p.atributos_valores || {}) },
 });
@@ -5903,6 +6163,15 @@ const EditarProdutoPage = () => {
               onChange={mudar}
             />{" "}
             Produto ativo na loja
+          </label>
+          <label className="flex gap-2 items-center">
+            <input
+              type="checkbox"
+              name="destaque"
+              checked={dados.destaque}
+              onChange={mudar}
+            />
+            Produto em destaque na vitrine
           </label>
         </fieldset>
         <fieldset
@@ -7052,6 +7321,7 @@ const estadoInicial = {
   gender: "Unissex",
   atributos_valores: {},
   active: true,
+  destaque: false,
 };
 
 const ProductForm = ({ onSave }) => {
@@ -7598,6 +7868,16 @@ const ProductForm = ({ onSave }) => {
                 className="w-5 h-5 accent-green-600"
               />
               Produto ativo
+            </label>
+            <label className="mt-3 flex items-center gap-3 font-medium">
+              <input
+                type="checkbox"
+                name="destaque"
+                checked={produto.destaque}
+                onChange={atualizarCampo}
+                className="w-5 h-5 accent-amber-500"
+              />
+              Produto em destaque na vitrine
             </label>
           </section>
 
@@ -10042,8 +10322,15 @@ const EstoquePage = () => {
                           "Preço de venda",
                           "Situação",
                           "Ações",
-                        ].map((n) => (
-                          <th key={n} className="p-2 whitespace-nowrap">
+                        ].map((n, index) => (
+                          <th
+                            key={n}
+                            className={`p-2 whitespace-nowrap ${
+                              index === 0
+                                ? "sticky left-0 z-20 bg-white border-r border-slate-200"
+                                : ""
+                            }`}
+                          >
                             {n}
                           </th>
                         ))}
@@ -10052,7 +10339,7 @@ const EstoquePage = () => {
                     <tbody className="divide-y divide-slate-200">
                       {lista.map((p) => (
                         <tr key={p.id}>
-                          <td className="p-2">
+                          <td className="p-2 sticky left-0 z-10 bg-white border-r border-slate-200">
                             <div className="flex items-center gap-3 min-w-[190px]">
                               {p.imagem_url ? (
                                 <img
@@ -14767,37 +15054,30 @@ import ResumoFinanceiro from "./ResumoFinanceiro";
 import GraficoFinanceiro from "./GraficoFinanceiro";
 import MovimentacoesFinanceiras from "./MovimentacoesFinanceiras";
 import LancamentoDespesa from "./LancamentoDespesa";
+import ControleRepasseFrete from "../../components/ControleRepasseFrete";
+import { moeda } from "../../services/estoqueService";
 import {
-  listarCustosEstoqueFinanceiro,
-  moeda,
-} from "../../services/estoqueService";
+  listarMovimentacoesFinanceirasPeriodo,
+  listarCustosEstoqueFinanceiroPeriodo,
+  periodoValido,
+} from "../../services/financeiroPeriodoService";
 import {
   dataLocal,
   obterConfiguracaoPagamentos,
-  listarMovimentacoesFinanceiras,
   registrarDespesaFinanceira,
 } from "../../services/financeiroService";
 
-const MESES = [
-  "Janeiro",
-  "Fevereiro",
-  "Março",
-  "Abril",
-  "Maio",
-  "Junho",
-  "Julho",
-  "Agosto",
-  "Setembro",
-  "Outubro",
-  "Novembro",
-  "Dezembro",
-];
+const periodoInicial = () => {
+  const hoje = dataLocal();
+  return { inicio: hoje.slice(0, 7) + "-01", fim: hoje };
+};
 
 const FinanceiroPage = () => {
   const { withLoading } = useLoading();
-  const [anoAtual, mesAtual] = dataLocal().split("-");
-  const [mes, setMes] = useState(String(Number(mesAtual)));
-  const [ano, setAno] = useState(anoAtual);
+  const [periodo, setPeriodo] = useState(periodoInicial);
+  const [filtro, setFiltro] = useState(periodoInicial);
+  const [erroPeriodo, setErroPeriodo] = useState("");
+  const { inicio, fim } = periodo;
   const ambiente = "real";
   const [config, setConfig] = useState(null);
   const [erroConfig, setErroConfig] = useState("");
@@ -14805,6 +15085,7 @@ const FinanceiroPage = () => {
   const [revisao, setRevisao] = useState(0);
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [contasAbertas, setContasAbertas] = useState(false);
+  const [fretesAbertos, setFretesAbertos] = useState(false);
   const [mensagem, setMensagem] = useState("");
   const [extrato, setExtrato] = useState({
     chave: null,
@@ -14814,7 +15095,7 @@ const FinanceiroPage = () => {
     pedidosSemRegistro: 0,
   });
   const fecharFormulario = useCallback(() => setMostrarFormulario(false), []);
-  const chave = `${ano}-${mes}-${ambiente}-${revisao}`;
+  const chave = [inicio, fim, ambiente, revisao].join("|");
 
   useEffect(() => {
     let ativo = true;
@@ -14850,8 +15131,8 @@ const FinanceiroPage = () => {
     withLoading(
       () =>
         Promise.all([
-          listarMovimentacoesFinanceiras(ano, mes, ambiente),
-          listarCustosEstoqueFinanceiro(ano, mes, ambiente),
+          listarMovimentacoesFinanceirasPeriodo(inicio, fim, ambiente),
+          listarCustosEstoqueFinanceiroPeriodo(inicio, fim, ambiente),
         ]),
       "Consultando financeiro...",
     )
@@ -14872,7 +15153,7 @@ const FinanceiroPage = () => {
     return () => {
       ativo = false;
     };
-  }, [ano, mes, ambiente, config, chave, withLoading]);
+  }, [inicio, fim, ambiente, config, chave, withLoading]);
 
   useEffect(() => {
     const aoVoltar = () => {
@@ -14894,22 +15175,41 @@ const FinanceiroPage = () => {
       (s, p) => s + Math.round(Number(p.valor || 0) * 100),
       0,
     ) / 100;
-  const mesCorrente = dataLocal().slice(0, 7);
-  const vencemMes = contasPendentes.filter(
-    (p) => String(p.data || "").slice(0, 7) === mesCorrente,
+  // Todas as contas em aberto continuam disponíveis, independentemente do extrato.
+  const vencemPeriodo = contasPendentes.filter(
+    (p) => p.data && p.data >= inicio && p.data <= fim,
   ).length;
-  const soma = (tipo) =>
-    movimentacoes
-      .filter((item) => item.tipo === tipo)
+  // Valor de terceiros não compõe receitas/despesas gerenciais.
+  const movimentacoesGerenciais = movimentacoes.filter(
+    (item) => !["frete_recebido", "frete_repassado"].includes(item.natureza),
+  );
+  const soma = (lista, filtro) =>
+    lista
+      .filter(filtro)
       .reduce((total, item) => total + Math.round(item.valor * 100), 0) / 100;
-  const receitas = soma("Entrada");
-  const despesas = soma("Saída");
+  const receitas = soma(movimentacoesGerenciais, (i) => i.tipo === "Entrada");
+  const despesas = soma(movimentacoesGerenciais, (i) => i.tipo === "Saída");
   const saldo = Math.round((receitas - despesas) * 100) / 100;
-  const despesasCaixa =
-    movimentacoes
-      .filter((i) => i.tipo === "Saída" && i.natureza === "caixa")
-      .reduce((t, i) => t + Math.round(i.valor * 100), 0) / 100;
-  const vendas = movimentacoes.filter(
+
+  // Caixa considera todos os recebimentos e os desembolsos efetivos.
+  // Perdas e contas não pagas não são novo desembolso.
+  const receitasCaixa = soma(movimentacoes, (i) => i.tipo === "Entrada");
+  const despesasCaixa = soma(
+    movimentacoes,
+    (i) =>
+      i.tipo === "Saída" && ["caixa", "frete_repassado"].includes(i.natureza),
+  );
+  const fretesRecebidos = soma(
+    movimentacoes,
+    (i) => i.natureza === "frete_recebido",
+  );
+  const fretesRepassados = soma(
+    movimentacoes,
+    (i) => i.natureza === "frete_repassado",
+  );
+  const controleFrete = pronto ? extrato.controleFrete : null;
+  const pendenciasFrete = controleFrete?.pendencias || [];
+  const vendas = movimentacoesGerenciais.filter(
     (item) => item.tipo === "Entrada" && item.categoria === "Vendas",
   ).length;
 
@@ -14923,21 +15223,35 @@ const FinanceiroPage = () => {
       () => registrarDespesaFinanceira(despesa, requisicao, ambiente),
       "Registrando despesa...",
     );
-    // Exibe o período da despesa, inclusive quando lançada retroativamente.
-    const [a, m] = despesa.data.split("-");
-    setAno(a);
-    setMes(String(Number(m)));
+    // Preserva o período consultado e o amplia para incluir a despesa.
+    const novoPeriodo = {
+      inicio: despesa.data < inicio ? despesa.data : inicio,
+      fim: despesa.data > fim ? despesa.data : fim,
+    };
+    setPeriodo(novoPeriodo);
+    setFiltro(novoPeriodo);
+    setErroPeriodo("");
     setMostrarFormulario(false);
     setMensagem("Despesa registrada.");
     setRevisao((v) => v + 1);
   };
 
-  const anos = [
-    ...new Set([
-      Number(ano),
-      ...Array.from({ length: 5 }, (_, i) => Number(anoAtual) - i),
-    ]),
-  ].sort((a, b) => b - a);
+  const consultarPeriodo = (event) => {
+    event.preventDefault();
+    if (!periodoValido(filtro.inicio, filtro.fim)) {
+      setErroPeriodo(
+        "Informe datas válidas. O início deve ser anterior ou igual ao fim.",
+      );
+      return;
+    }
+    setErroPeriodo("");
+    setMensagem("");
+    if (filtro.inicio === inicio && filtro.fim === fim) {
+      setRevisao((v) => v + 1);
+    } else {
+      setPeriodo({ ...filtro });
+    }
+  };
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8">
@@ -14978,42 +15292,57 @@ const FinanceiroPage = () => {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-3 mb-4">
-          <label className="block text-sm">
-            Mês
-            <select
-              value={mes}
+        <form
+          onSubmit={consultarPeriodo}
+          className="flex flex-wrap items-end gap-3 mb-4"
+        >
+          <label className="block text-sm flex-1 min-w-[135px] sm:flex-none">
+            Data inicial
+            <input
+              type="date"
+              required
+              min="2000-01-01"
+              max="9999-12-31"
+              value={filtro.inicio}
               onChange={(e) => {
-                setMes(e.target.value);
-                setMensagem("");
+                setFiltro((v) => ({ ...v, inicio: e.target.value }));
+                setErroPeriodo("");
               }}
-              className="mt-1 block border border-slate-300 bg-white rounded-lg px-4 py-2"
-            >
-              {MESES.map((nome, i) => (
-                <option key={nome} value={i + 1}>
-                  {nome}
-                </option>
-              ))}
-            </select>
+              className="mt-1 block w-full border border-slate-300 bg-white rounded-lg px-3 py-2"
+            />
           </label>
-          <label className="block text-sm">
-            Ano
-            <select
-              value={ano}
+          <label className="block text-sm flex-1 min-w-[135px] sm:flex-none">
+            Data final
+            <input
+              type="date"
+              required
+              min="2000-01-01"
+              max="9999-12-31"
+              value={filtro.fim}
               onChange={(e) => {
-                setAno(e.target.value);
-                setMensagem("");
+                setFiltro((v) => ({ ...v, fim: e.target.value }));
+                setErroPeriodo("");
               }}
-              className="mt-1 block border border-slate-300 bg-white rounded-lg px-4 py-2"
-            >
-              {anos.map((valor) => (
-                <option key={valor} value={valor}>
-                  {valor}
-                </option>
-              ))}
-            </select>
+              className="mt-1 block w-full border border-slate-300 bg-white rounded-lg px-3 py-2"
+            />
           </label>
-        </div>
+          <button
+            type="submit"
+            disabled={carregando && !erroConfig}
+            className="w-full sm:w-auto bg-slate-950 hover:bg-slate-700 text-white rounded-lg px-5 py-2.5 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Consultar
+          </button>
+        </form>
+        {erroPeriodo && (
+          <p role="alert" className="text-sm text-red-600 mb-4">
+            {erroPeriodo}
+          </p>
+        )}
+        <p className="text-sm text-slate-500 mb-4">
+          Período consultado: {inicio.split("-").reverse().join("/")} a{" "}
+          {fim.split("-").reverse().join("/")}
+        </p>
         {config && !config.financeiro_real_habilitado && (
           <p className="mb-4 text-sm text-slate-500">
             Novos lançamentos estão desativados.
@@ -15048,7 +15377,15 @@ const FinanceiroPage = () => {
               saldo={saldo}
               vendas={vendas}
             />
-            <div className="grid grid-cols-2 gap-3 mb-6">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
+              <div className="rounded-xl bg-white border border-slate-200 p-4">
+                <p className="text-sm text-slate-500">
+                  Recebimentos confirmados
+                </p>
+                <p className="text-xl font-bold text-green-700">
+                  {moeda(receitasCaixa)}
+                </p>
+              </div>
               <div className="rounded-xl bg-white border border-slate-200 p-4">
                 <p className="text-sm text-slate-500">
                   Desembolsos confirmados
@@ -15062,10 +15399,93 @@ const FinanceiroPage = () => {
                   Saldo de caixa do período
                 </p>
                 <p className="text-xl font-bold">
-                  {moeda(receitas - despesasCaixa)}
+                  {moeda(receitasCaixa - despesasCaixa)}
                 </p>
               </div>
             </div>
+            {controleFrete && (
+              <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 mb-6">
+                <button
+                  type="button"
+                  aria-expanded={fretesAbertos}
+                  aria-controls="hmo-repasses-pendentes"
+                  onClick={() => setFretesAbertos((v) => !v)}
+                  className="w-full text-left flex items-center justify-between flex-wrap gap-3 cursor-pointer"
+                >
+                  <span>
+                    <span className="block text-lg font-bold text-slate-900">
+                      Controle de fretes
+                    </span>
+
+                    <span className="block text-sm text-slate-600 mt-1">
+                      {controleFrete.quantidade} pedido(s) com frete em aberto
+                    </span>
+                  </span>
+
+                  <span className="flex items-center gap-3 font-bold text-amber-700">
+                    {moeda(controleFrete.saldo_pendente)}
+
+                    <span aria-hidden="true">{fretesAbertos ? "▲" : "▼"}</span>
+                  </span>
+                </button>
+
+                {fretesAbertos && (
+                  <div id="hmo-repasses-pendentes" className="space-y-3 mt-4">
+                    {/* Resumo dos fretes */}
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="border border-slate-200 rounded-lg p-3">
+                        <p className="text-sm text-slate-500">
+                          Recebidos no período
+                        </p>
+
+                        <p className="font-bold text-green-700">
+                          {moeda(fretesRecebidos)}
+                        </p>
+                      </div>
+
+                      <div className="border border-slate-200 rounded-lg p-3">
+                        <p className="text-sm text-slate-500">
+                          Repassados no período
+                        </p>
+
+                        <p className="font-bold">{moeda(fretesRepassados)}</p>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-slate-500">
+                      Valores de terceiros não compõem o resultado gerencial. O
+                      saldo em aberto considera todas as datas.
+                    </p>
+
+                    {/* Pedidos pendentes */}
+
+                    {!pendenciasFrete.length && (
+                      <p className="text-sm text-slate-500">
+                        Nenhum frete em aberto.
+                      </p>
+                    )}
+
+                    {pendenciasFrete.map((controle) => (
+                      <ControleRepasseFrete
+                        key={controle.pedido_id}
+                        controle={controle}
+                        permitido={podeLancar}
+                        onAtualizar={() => setRevisao((v) => v + 1)}
+                      />
+                    ))}
+
+                    {Number(controleFrete.quantidade) >
+                      pendenciasFrete.length && (
+                      <p className="text-xs text-slate-500">
+                        Exibindo as 100 pendências mais antigas.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+
             <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 mb-6">
               <button
                 type="button"
@@ -15079,8 +15499,8 @@ const FinanceiroPage = () => {
                     Contas a pagar
                   </span>
                   <span className="block text-sm text-slate-600 mt-1">
-                    {contasPendentes.length} parcela(s) em aberto · {vencemMes}{" "}
-                    vencendo neste mês
+                    {contasPendentes.length} parcela(s) em aberto ·{" "}
+                    {vencemPeriodo} com vencimento no período
                   </span>
                 </span>
                 <span className="flex items-center gap-3 font-bold text-amber-700">
@@ -15165,8 +15585,12 @@ const FinanceiroPage = () => {
                 )}
               </section>
             )}
-            <GraficoFinanceiro movimentacoes={movimentacoes} />
-            <MovimentacoesFinanceiras movimentacoes={movimentacoes} />
+            <GraficoFinanceiro movimentacoes={movimentacoesGerenciais} />
+            <MovimentacoesFinanceiras
+              movimentacoes={movimentacoes}
+              inicio={inicio}
+              fim={fim}
+            />
           </>
         )}
 
@@ -15188,7 +15612,6 @@ export default FinanceiroPage;
 ARQUIVO: src\pages\Financeiro\GraficoFinanceiro.jsx
 ======================================================================
 
-
 import {
   ResponsiveContainer,
   BarChart,
@@ -15202,7 +15625,7 @@ import {
 
 const GraficoFinanceiro = ({ movimentacoes }) => {
   const dadosAgrupados = movimentacoes.reduce((acumulador, item) => {
-    const dia = item.data.split("-")[2];
+    const dia = item.data;
 
     if (!acumulador[dia]) {
       acumulador[dia] = {
@@ -15222,7 +15645,7 @@ const GraficoFinanceiro = ({ movimentacoes }) => {
   }, {});
 
   const dados = Object.values(dadosAgrupados).sort(
-    (a, b) => Number(a.dia) - Number(b.dia),
+    (a, b) => a.dia.localeCompare(b.dia),
   );
 
   return (
@@ -15241,11 +15664,17 @@ const GraficoFinanceiro = ({ movimentacoes }) => {
             <BarChart data={dados}>
               <CartesianGrid stroke="var(--hmo-linha)" strokeDasharray="3 3" vertical={false} />
 
-              <XAxis dataKey="dia" tick={{fill:"var(--hmo-texto-sec)"}} />
+              <XAxis
+                dataKey="dia"
+                tickFormatter={(data) => data.slice(8, 10) + "/" + data.slice(5, 7) + "/" + data.slice(2, 4)}
+                tick={{ fill: "var(--hmo-texto-sec)", fontSize: 11 }}
+                minTickGap={20}
+              />
 
               <YAxis width={65} tick={{fill:"var(--hmo-texto-sec)"}} />
 
               <Tooltip
+                labelFormatter={(data) => String(data).split("-").reverse().join("/")}
                 cursor={{ fill:"var(--hmo-hover)", opacity:0.35 }}
                 contentStyle={{ background:"var(--hmo-card)", color:"var(--hmo-texto)", border:"1px solid var(--hmo-linha)", borderRadius:8 }}
                 itemStyle={{ color:"var(--hmo-texto)" }}
@@ -15442,8 +15871,10 @@ export default LancamentoDespesa;
 ARQUIVO: src\pages\Financeiro\MovimentacoesFinanceiras.jsx
 ======================================================================
 
-import { useState } from "react";
-const MovimentacoesFinanceiras = ({ movimentacoes }) => {
+import { useMemo, useRef, useState } from "react";
+import { dataLocal } from "../../services/financeiroService";
+const MovimentacoesFinanceiras = ({ movimentacoes = [], inicio, fim }) => {
+  const exportacaoEmAndamento = useRef(false);
   const [exportando, setExportando] = useState(false);
   const [erroExportacao, setErroExportacao] = useState("");
   const formatarMoeda = (valor) =>
@@ -15462,85 +15893,116 @@ const MovimentacoesFinanceiras = ({ movimentacoes }) => {
     estoque: "Estoque",
   };
 
-  const movimentacoesOrdenadas = [...movimentacoes].sort((a, b) =>
-    b.data.localeCompare(a.data),
+  const movimentacoesOrdenadas = useMemo(
+    () => [...movimentacoes].sort((a, b) => b.data.localeCompare(a.data)),
+    [movimentacoes],
   );
 
-  /*const exportarExcel = async () => {
-    if (!movimentacoesOrdenadas.length || exportando) return;
+  const tipoMovimentacao = (item) =>
+    item.natureza === "perda"
+      ? "Perda (sem caixa)"
+      : item.natureza === "programada"
+        ? "Programada"
+        : item.tipo;
+
+  const exportarExcel = async () => {
+    if (!movimentacoesOrdenadas.length || exportacaoEmAndamento.current) return;
+    exportacaoEmAndamento.current = true;
     setExportando(true);
     setErroExportacao("");
+
     try {
-      const { default: ExcelJS } = await import("exceljs");
-      const arquivo = new ExcelJS.Workbook();
-      arquivo.creator = "HMO";
-      const aba = arquivo.addWorksheet("Movimentações", {
-        views: [{ state: "frozen", ySplit: 1 }],
-      });
-      aba.columns = [
-        { header: "Data", key: "data", width: 15 },
-        { header: "Descrição", key: "descricao", width: 48 },
-        { header: "Categoria", key: "categoria", width: 27 },
-        { header: "Pagamento", key: "pagamento", width: 22 },
-        { header: "Origem", key: "origem", width: 22 },
-        { header: "Tipo", key: "tipo", width: 22 },
-        { header: "Valor (R$)", key: "valor", width: 19 },
-      ];
-      aba.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
-      aba.getRow(1).fill = {
-        type: "pattern",
-        pattern: "solid",
-        fgColor: { argb: "FF1E293B" },
-      };
-      for (const item of movimentacoesOrdenadas) {
-        const tipo =
-          item.natureza === "perda"
-            ? "Perda (sem caixa)"
-            : item.natureza === "programada"
-              ? "Programada"
-              : item.tipo;
+      // Carrega a biblioteca somente ao solicitar a exportação.
+      const { default: writeExcelFile } =
+        await import("write-excel-file/browser");
+
+      const cabecalho = [
+        "Data",
+        "Descrição",
+        "Categoria",
+        "Pagamento",
+        "Origem",
+        "Tipo",
+        "Valor (R$)",
+      ].map((value) => ({
+        value,
+        type: String,
+        fontWeight: "bold",
+        backgroundColor: "#1E293B",
+        textColor: "#FFFFFF",
+      }));
+
+      const texto = (value) => ({ value: String(value ?? ""), type: String });
+      const linhas = movimentacoesOrdenadas.map((item) => {
+        // Serial de data do Excel: independente do fuso horário.
         const [ano, mes, dia] = item.data.split("-").map(Number);
-        const linha = aba.addRow({
-          data: new Date(ano, mes - 1, dia, 12),
-          descricao: String(item.descricao || ""),
-          categoria: String(item.categoria || ""),
-          pagamento: String(item.formaPagamento || ""),
-          origem: nomeOrigem[item.origem] || "Não informada",
-          tipo,
-          valor: (item.tipo === "Entrada" ? 1 : -1) * Number(item.valor),
-        });
-        linha.getCell(1).numFmt = "dd/mm/yyyy";
-        linha.getCell(7).numFmt = '"R$" #,##0.00;[Red]-"R$" #,##0.00';
-      }
-      aba.autoFilter = { from: "A1", to: `G${aba.rowCount}` };
-      const bytes = await arquivo.xlsx.writeBuffer();
-      const url = URL.createObjectURL(
-        new Blob([bytes], {
-          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        }),
-      );
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `HMO_Movimentacoes_${new Date().toISOString().slice(0, 10)}.xlsx`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+        const dataExcel = Date.UTC(ano, mes - 1, dia) / 86400000 + 25569;
+        const entrada = item.tipo === "Entrada";
+        const valor = (entrada ? 1 : -1) * Number(item.valor);
+        if (!Number.isFinite(valor) || !Number.isFinite(dataExcel)) {
+          throw new Error("Movimentação inválida para exportação.");
+        }
+
+        return [
+          { value: dataExcel, type: Number, format: "dd/mm/yyyy" },
+          texto(item.descricao),
+          texto(item.categoria),
+          texto(item.formaPagamento),
+          texto(nomeOrigem[item.origem] || "Não informada"),
+          texto(tipoMovimentacao(item)),
+          {
+            value: valor,
+            type: Number,
+            format: '"R$" #,##0.00;-"R$" #,##0.00',
+            textColor: entrada ? "#166534" : "#B91C1C",
+          },
+        ];
+      });
+
+      const sufixo = inicio && fim ? inicio + "_a_" + fim : dataLocal();
+      await writeExcelFile([cabecalho, ...linhas], {
+        sheet: "Movimentações",
+        stickyRowsCount: 1,
+        autoFilter: {
+          from: { row: 1, column: 1 },
+          to: {
+            row: linhas.length + 1,
+            column: cabecalho.length,
+          },
+        },
+        columns: [15, 48, 27, 22, 22, 24, 19].map((width) => ({ width })),
+      }).toFile("HMO_Movimentacoes_" + sufixo + ".xlsx");
     } catch (error) {
+      console.error("Erro ao exportar movimentações:", error);
       setErroExportacao(
         error.message || "Não foi possível exportar a planilha.",
       );
     } finally {
+      exportacaoEmAndamento.current = false;
       setExportando(false);
     }
   };
-  */
 
   return (
     <section className="bg-white border border-slate-200 rounded-xl shadow-sm p-6">
-      <h2 className="text-xl font-bold text-slate-900 mb-5">
-        Movimentações financeiras
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <h2 className="text-xl font-bold text-slate-900">
+          Movimentações financeiras
+        </h2>
+        <button
+          type="button"
+          onClick={exportarExcel}
+          disabled={exportando || !movimentacoesOrdenadas.length}
+          className="bg-green-700 hover:bg-green-800 text-white rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {exportando ? "Gerando Excel..." : "Baixar Excel"}
+        </button>
+      </div>
+      {erroExportacao && (
+        <p role="alert" className="text-sm text-red-600 mb-3">
+          {erroExportacao}
+        </p>
+      )}
 
       <div className="overflow-x-auto">
         <table className="w-full text-sm text-left">
@@ -15583,11 +16045,7 @@ const MovimentacoesFinanceiras = ({ movimentacoes }) => {
                         : "bg-red-100 text-red-700"
                     }`}
                   >
-                    {item.natureza === "perda"
-                      ? "Perda (sem caixa)"
-                      : item.natureza === "programada"
-                        ? "Programada"
-                        : item.tipo}
+                    {tipoMovimentacao(item)}
                   </span>
                 </td>
 
@@ -18497,6 +18955,81 @@ export const cadastrarFamilia = async (
 
 
 ======================================================================
+ARQUIVO: src\services\financeiroPeriodoService.js
+======================================================================
+
+import { supabase } from "../lib/supabase";
+import { FORMAS_PAGAMENTO } from "./financeiroService";
+
+const dataValida = (data) => {
+  if (typeof data !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(data)) return false;
+  if (data < "2000-01-01" || data > "9999-12-31") return false;
+  const instante = new Date(data + "T00:00:00Z");
+  return Number.isFinite(instante.getTime()) &&
+    instante.toISOString().slice(0, 10) === data;
+};
+
+export const periodoValido = (inicio, fim) =>
+  dataValida(inicio) && dataValida(fim) && inicio <= fim;
+
+const validarPeriodo = (inicio, fim) => {
+  if (!periodoValido(inicio, fim)) throw new Error("Período inválido.");
+};
+
+export const listarMovimentacoesFinanceirasPeriodo = async (inicio, fim, ambiente) => {
+  validarPeriodo(inicio, fim);
+  const { data, error } = await supabase.rpc("listar_movimentacoes_financeiras_frete_periodo", {
+    p_inicio: inicio,
+    p_fim: fim,
+    p_ambiente: ambiente,
+  });
+  if (error) throw error;
+  if (!Array.isArray(data?.movimentacoes)) {
+    throw new Error("Não foi possível consultar as movimentações.");
+  }
+  const movimentacoes = data.movimentacoes.map((item) => {
+    const valor = Number(item.valor);
+    if (item.valor == null || !Number.isFinite(valor) || valor < 0) {
+      throw new Error("Movimentação com valor inválido.");
+    }
+    return {
+      ...item,
+      valor,
+      formaPagamento: item.formaPagamento === "nao_aplicavel" ? "Não se aplica" : FORMAS_PAGAMENTO[item.formaPagamento] || item.formaPagamento || "Não informada",
+    };
+  });
+  const controleFrete = data.controle_frete;
+  if (!controleFrete || !Array.isArray(controleFrete.pendencias)
+      || !Number.isFinite(Number(controleFrete.saldo_pendente))
+      || !Number.isFinite(Number(controleFrete.quantidade))) {
+    throw new Error("Controle de repasses indisponível.");
+  }
+  return {
+    movimentacoes,
+    programadas: Array.isArray(data.programadas) ? data.programadas : [],
+    pedidosSemRegistro: Number(data.pedidos_sem_registro || 0),
+    controleFrete,
+  };
+};
+
+export const listarCustosEstoqueFinanceiroPeriodo = async (inicio, fim, ambiente) => {
+  validarPeriodo(inicio, fim);
+  const { data, error } = await supabase.rpc(
+    "listar_custos_estoque_financeiro_periodo",
+    {
+      p_inicio: inicio,
+      p_fim: fim,
+      p_ambiente: ambiente,
+    },
+  );
+  if (error) throw error;
+  if (!data || data.baixas_valor == null || data.cmv_conhecido == null)
+    throw new Error("Indicadores de custo indisponíveis.");
+  return data;
+};
+
+
+======================================================================
 ARQUIVO: src\services\financeiroService.js
 ======================================================================
 
@@ -18594,6 +19127,40 @@ export const confirmarDespesaProgramada = async (id, dataPagamento) => {
   if (error) throw error;
   if (data !== true) throw new Error("Não foi possível confirmar o pagamento.");
   return true;
+};
+
+
+======================================================================
+ARQUIVO: src\services\freteFinanceiroService.js
+======================================================================
+
+import { supabase } from "../lib/supabase";
+
+export const listarRepassesFretePedidos = async (ids) => {
+  if (!ids.length) return [];
+  const { data, error } = await supabase.rpc("listar_repasses_frete_pedidos", {
+    p_pedidos: ids,
+  });
+  if (error) throw error;
+  if (!Array.isArray(data)) throw new Error("Controle de fretes indisponível.");
+  return data;
+};
+
+export const confirmarRepasseFrete = async (pedidoId, requisicao, dados) => {
+  const { data, error } = await supabase.rpc("confirmar_repasse_frete", {
+    p_pedido: pedidoId,
+    p_requisicao: requisicao,
+    p_data: dados.data,
+    p_valor: dados.valor,
+    p_transportadora: dados.transportadora.trim(),
+    p_forma_pagamento: dados.formaPagamento,
+    p_referencia: dados.referencia.trim(),
+    p_observacao: dados.observacao.trim() || null,
+    p_verificado: dados.verificado === true,
+  });
+  if (error) throw error;
+  if (data == null) throw new Error("O repasse não foi confirmado.");
+  return data;
 };
 
 
@@ -18755,47 +19322,103 @@ import { criarRequisicaoDespesa } from "./financeiroService";
 import { limparCacheProdutos } from "./cacheService";
 
 const rpc = async (nome, params) => {
-  const {data,error} = await supabase.rpc(nome,params);
+  const { data, error } = await supabase.rpc(nome, params);
   if (error) throw error;
   return data;
 };
-export const buscarClientesBalcao = async (termo) => termo.trim().length < 2 ? [] : (await rpc("pesquisar_clientes_balcao",{p_termo:termo.trim()})) || [];
-export const buscarEnderecoClienteBalcao = async id => rpc("obter_endereco_cliente_balcao", {p_cliente_id:id});
-export const confirmarRetiradaBalcao = async id => rpc("confirmar_retirada_balcao", {p_pedido:id});
-export const buscarProdutoAdmin = async (id) => rpc("obter_produto_admin",{p_id:id});
-export const registrarVendaBalcao = async ({requisicao,produto,quantidade,clienteId,nome,forma,preco,referencia,verificado,retirada,endereco,tipoFrete}) => {
-  const id=await rpc("registrar_venda_balcao",{p_requisicao:requisicao,p_produto:produto,p_quantidade:Number(quantidade),
-    p_cliente_id:clienteId || null,p_cliente_nome:nome.trim(),p_forma:forma,p_preco_esperado:preco,p_referencia:verificado ? referencia.trim() : "",p_verificado:verificado===true,
-    p_retirada:retirada===true,p_endereco:retirada ? null : endereco,p_tipo_frete:tipoFrete});
-  if (!id) throw new Error("Venda não confirmada. Confira Gestão de vendas antes de repetir.");
+export const buscarClientesBalcao = async (termo) =>
+  termo.trim().length < 2
+    ? []
+    : (await rpc("pesquisar_clientes_balcao", { p_termo: termo.trim() })) || [];
+export const buscarEnderecoClienteBalcao = async (id) =>
+  rpc("obter_endereco_cliente_balcao", { p_cliente_id: id });
+export const confirmarRetiradaBalcao = async (id) =>
+  rpc("confirmar_retirada_balcao", { p_pedido: id });
+export const buscarProdutoAdmin = async (id) =>
+  rpc("obter_produto_admin", { p_id: id });
+export const registrarVendaBalcao = async ({
+  requisicao,
+  produto,
+  quantidade,
+  clienteId,
+  nome,
+  forma,
+  preco,
+  referencia,
+  verificado,
+  retirada,
+  endereco,
+  tipoFrete,
+}) => {
+  const id = await rpc("registrar_venda_balcao", {
+    p_requisicao: requisicao,
+    p_produto: produto,
+    p_quantidade: Number(quantidade),
+    p_cliente_id: clienteId || null,
+    p_cliente_nome: nome.trim(),
+    p_forma: forma,
+    p_preco_esperado: preco,
+    p_referencia: verificado ? referencia.trim() : "",
+    p_verificado: verificado === true,
+    p_retirada: retirada === true,
+    p_endereco: retirada ? null : endereco,
+    p_tipo_frete: tipoFrete,
+  });
+  if (!id)
+    throw new Error(
+      "Venda não confirmada. Confira Gestão de vendas antes de repetir.",
+    );
   limparCacheProdutos();
   return id;
 };
 
-export const urlImagemProduto = caminho => caminho ? supabase.storage.from("produtos").getPublicUrl(caminho).data.publicUrl : "";
-export const validarImagemProduto = arquivo => {
-  const ext={"image/jpeg":"jpg","image/png":"png","image/webp":"webp"}[arquivo.type];
-  if (!ext || arquivo.size>5*1024*1024) throw new Error("Use imagens JPEG, PNG ou WebP de até 5 MB.");
+export const urlImagemProduto = (caminho) =>
+  caminho
+    ? supabase.storage.from("produtos").getPublicUrl(caminho).data.publicUrl
+    : "";
+export const validarImagemProduto = (arquivo) => {
+  const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[
+    arquivo.type
+  ];
+  if (!ext || arquivo.size > 5 * 1024 * 1024)
+    throw new Error("Use imagens JPEG, PNG ou WebP de até 5 MB.");
   return ext;
 };
 const uploadImagem = async (sku, arquivo) => {
-  const ext=validarImagemProduto(arquivo);
-  const caminho=`${sku}/edicao/${criarRequisicaoDespesa()}.${ext}`;
-  const {error}=await supabase.storage.from("produtos").upload(caminho,arquivo,{contentType:arquivo.type,upsert:false});
+  const ext = validarImagemProduto(arquivo);
+  const caminho = `${sku}/edicao/${criarRequisicaoDespesa()}.${ext}`;
+  const { error } = await supabase.storage
+    .from("produtos")
+    .upload(caminho, arquivo, { contentType: arquivo.type, upsert: false });
   if (error) throw error;
   return caminho;
 };
-export const editarProdutoAdmin = async ({produto, familia, dados, capaNova, galeria, extras}) => {
-  const payload={...dados};
+export const editarProdutoAdmin = async ({
+  produto,
+  familia,
+  dados,
+  capaNova,
+  galeria,
+  extras,
+}) => {
+  const payload = { ...dados, destaque: dados.destaque === true };
   // Não removemos objetos anteriores do Storage: eles podem ter sido referenciados e a rede pode falhar após o commit.
   if (!familia.imagens_compartilhadas) {
-    const paths=[...galeria];
-    if (paths.length+extras.length>50) throw new Error("O limite é de 50 imagens adicionais.");
-    payload.image=capaNova ? await uploadImagem(produto.sku,capaNova) : produto.image;
-    for (const arquivo of extras) paths.push(await uploadImagem(produto.sku,arquivo));
-    payload.images=paths;
+    const paths = [...galeria];
+    if (paths.length + extras.length > 50)
+      throw new Error("O limite é de 50 imagens adicionais.");
+    payload.image = capaNova
+      ? await uploadImagem(produto.sku, capaNova)
+      : produto.image;
+    for (const arquivo of extras)
+      paths.push(await uploadImagem(produto.sku, arquivo));
+    payload.images = paths;
   }
-  const id=await rpc("editar_produto_admin",{p_id:produto.id,p_original:produto,p_dados:payload});
+  const id = await rpc("editar_produto_admin", {
+    p_id: produto.id,
+    p_original: produto,
+    p_dados: payload,
+  });
   if (!id) throw new Error("Não foi possível confirmar a alteração.");
   limparCacheProdutos();
   return id;
@@ -19401,6 +20024,7 @@ export const cadastrarProduto = async (dados) => {
   const dadosProduto = {
     ...produto,
     stock: 0,
+    destaque: produto.destaque === true,
     preco_pix:
       produto.preco_pix == null || produto.preco_pix === ""
         ? null
@@ -19746,6 +20370,25 @@ export const buscarProdutosCarrinho = async (ids) => {
       image: obterUrl(caminhoCapa),
     };
   });
+};
+
+// =====================================================
+// LOCALIZAR PRODUTO DUPLICADO
+// =====================================================
+export const buscarProdutoDuplicado = async (dadosProduto) => {
+  const { data, error } = await supabase.rpc("buscar_produto_duplicado", {
+    p_brand: dadosProduto.brand ?? null,
+    p_name: dadosProduto.name ?? null,
+    p_gender: dadosProduto.gender ?? null,
+    p_category: dadosProduto.category ?? null,
+    p_familia_id: dadosProduto.familia_id ?? null,
+    p_categoria_id: dadosProduto.categoria_id ?? null,
+    p_atributos_valores: dadosProduto.atributos_valores ?? {},
+  });
+
+  if (error) throw error;
+
+  return data?.[0] ?? null;
 };
 
 
